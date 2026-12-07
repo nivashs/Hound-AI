@@ -4,7 +4,7 @@ name: Hound-AI CI/CD
 on:
   push:
     branches:
-      - main
+      - production
     paths-ignore:
       - README.md
 

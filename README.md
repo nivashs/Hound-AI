@@ -86,7 +86,7 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-    DEV[Developer] -->|Git push to main| GH[GitHub repository]
+    DEV[Developer] -->|Merge to production| GH[GitHub repository]
     GH -->|Trigger| GA[GitHub Actions]
     GA --> CI[CI: source checks / tests]
     CI --> BUILD[CD: Docker build]
@@ -98,7 +98,7 @@ flowchart LR
     DOCKER --> SERVICES[Bedrock · S3 · Pinecone · PostgreSQL · Rius]
 ```
 
-**Deployment flow:** A commit to `main` triggers GitHub Actions. The CI job runs configured checks; the delivery job builds and pushes an image tagged with the Git commit SHA to ECR. The deployment job runs on the trusted EC2 self-hosted runner, pulls that image, and replaces the application container. The instance needs outbound access to the external services.
+**Deployment flow:** A push or merge to the `production` branch triggers GitHub Actions; work on `main` does not deploy. The CI job runs configured checks; the delivery job builds and pushes an image tagged with the Git commit SHA to ECR. The deployment job runs on the trusted EC2 self-hosted runner, pulls that image, and replaces the application container. The instance needs outbound access to the external services.
 
 ## Repository Structure
 
@@ -293,7 +293,7 @@ Add this repository **Secret**:
 
 The deployment workflow should:
 
-1. Trigger on a push to `main` (optionally ignore README-only changes).
+1. Trigger on a push to `production` (optionally ignore README-only changes).
 2. Run genuine linting and tests as they are added. A Python syntax check is not a substitute for tests.
 3. Authenticate to AWS using OIDC.
 4. Build the Docker image and tag it with `${{ github.sha }}`.
