@@ -171,10 +171,7 @@ jobs:
 
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
-          RIUS_API_KEY: ${{ secrets.RIUS_API_KEY }}
-          RIUS_SERVICE_NAME: ${{ secrets.RIUS_SERVICE_NAME }}
-          RIUS_DISABLED: ${{ secrets.RIUS_DISABLED }}
-          RIUS_CAPTURE_CONTENT: ${{ secrets.RIUS_CAPTURE_CONTENT }}
+          LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
 
           HITL_ENABLED: ${{ secrets.HITL_ENABLED }}
           MEMORY_TURNS: ${{ secrets.MEMORY_TURNS }}
@@ -196,10 +193,7 @@ jobs:
             PINECONE_REGION
             PINECONE_READY_TIMEOUT
             DATABASE_URL
-            RIUS_API_KEY
-            RIUS_SERVICE_NAME
-            RIUS_DISABLED
-            RIUS_CAPTURE_CONTENT
+            LANGSMITH_API_KEY
             HITL_ENABLED
             MEMORY_TURNS
           )
@@ -251,11 +245,11 @@ jobs:
           # PostgreSQL
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
-          # RIUS Observability
-          RIUS_API_KEY: ${{ secrets.RIUS_API_KEY }}
-          RIUS_SERVICE_NAME: ${{ secrets.RIUS_SERVICE_NAME }}
-          RIUS_DISABLED: ${{ secrets.RIUS_DISABLED }}
-          RIUS_CAPTURE_CONTENT: ${{ secrets.RIUS_CAPTURE_CONTENT }}
+          # LangSmith tracing (only the API key is secret)
+          LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
+          LANGSMITH_TRACING: "true"
+          LANGSMITH_ENDPOINT: https://apac.api.smith.langchain.com
+          LANGSMITH_PROJECT: hound-ai
 
           # Application
           HITL_ENABLED: ${{ secrets.HITL_ENABLED }}
@@ -281,10 +275,10 @@ jobs:
             -e PINECONE_REGION \
             -e PINECONE_READY_TIMEOUT \
             -e DATABASE_URL \
-            -e RIUS_API_KEY \
-            -e RIUS_SERVICE_NAME \
-            -e RIUS_DISABLED \
-            -e RIUS_CAPTURE_CONTENT \
+            -e LANGSMITH_API_KEY \
+            -e LANGSMITH_TRACING \
+            -e LANGSMITH_ENDPOINT \
+            -e LANGSMITH_PROJECT \
             -e HITL_ENABLED \
             -e MEMORY_TURNS \
             -p 8000:8000 \

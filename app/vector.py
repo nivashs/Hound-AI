@@ -51,11 +51,11 @@ def index():
 def namespace(tenant):
     return 'tenant-' + tenant
 
-@trace("upsert")
+@trace("pinecone_upsert",run_type="tool",process_inputs=lambda i:{"tenant":i["tenant"],"records":len(i["records"])})
 def upsert(tenant, records):
     return index().upsert(vectors=records, namespace=namespace(tenant))
 
-@trace("search")
+@trace("pinecone_search",run_type="retriever",process_inputs=lambda i:{"tenant":i["tenant"],"limit":i.get("limit",5)})
 def search(tenant, vector, groups, owner, limit=5):
     acl = {'$or': [{'allowed_groups': {'$in': list(groups)}},
                    {'owner_sub': {'$eq': owner}}]}

@@ -6,7 +6,8 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
-from app.observability import initialize
+from contextlib import asynccontextmanager
+from app.observability import initialize, conversation, flush
 from app.demo_context import principal, Principal
 from app.aws import client
 from app.config import settings
@@ -20,7 +21,12 @@ initialize()
 
 
 BASE=Path(__file__).resolve().parent
-app=FastAPI(title='Hound-AI Enterprise RAG',docs_url='/api/docs')
+@asynccontextmanager
+async def lifespan(_app):
+    yield
+    flush()  # send queued LangSmith traces before the server exits
+
+app=FastAPI(title='Hound-AI Enterprise RAG',docs_url='/api/docs',lifespan=lifespan)
 app.mount('/static',StaticFiles(directory=BASE/'static'),name='static')
 templates=Jinja2Templates(directory=BASE/'templates')
 
@@ -125,7 +131,8 @@ def ask(body:Ask,p:Principal=Depends(principal)):
         return {'answer':'This request requires administrator approval before any action. Open the Approvals tab to review it.','sources':[],'status':'pending_approval','approval_id':str(row['id'])}
     conversation_id=body.conversation_id or uuid.uuid4()
     prior=history(p.tenant,conversation_id)
-    result=chat(p,body.question,prior)
+    with conversation(conversation_id,p.tenant):
+        result=chat(p,body.question,prior)
     save_turn(p.tenant,conversation_id,body.question,result['answer'])
     if result.get('answer')=='The response was blocked by the sensitive-data output guardrail.':
         with connection() as conn:

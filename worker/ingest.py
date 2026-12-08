@@ -37,7 +37,7 @@ def chunks(text, size=1200, overlap=180):
 
 
 
-@trace("process_s3_key")
+@trace("ingest_document")
 def process_s3_key(key):
     s=settings()
     with connection() as conn:
