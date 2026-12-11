@@ -4,13 +4,13 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     model_config=SettingsConfigDict(env_file='.env',extra='ignore')
-    aws_region:str='us-east-1'
+    aws_region:str='ap-southeast-1'  # Singapore
     aws_access_key_id:str=''
     aws_secret_access_key:str=''
     s3_bucket:str=''
     database_url:str=''  # Neon PostgreSQL connection string (with sslmode=require)
-    bedrock_embed_model:str='amazon.titan-embed-text-v2:0'
-    bedrock_chat_model:str='amazon.nova-lite-v1:0'
+    bedrock_embed_model:str='cohere.embed-multilingual-v3'  # 1024 dimensions; runs in Singapore
+    bedrock_chat_model:str='apac.amazon.nova-lite-v1:0'  # APAC inference profile, called from Singapore
     embed_dim:int=1024
     max_upload_bytes:int=10485760
     pinecone_api_key:str=''

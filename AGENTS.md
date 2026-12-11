@@ -12,7 +12,7 @@ Guidance for AI coding agents (and humans) working in this repository.
 
 - **Backend:** FastAPI (`app/main.py`), served by uvicorn on port 8000.
 - **Orchestration:** LangGraph (`app/graph.py`).
-- **Models:** Amazon Bedrock. Titan Text Embeddings v2 (1024 dimensions) for vectors, Nova Lite for answers (`app/aws.py`).
+- **Models:** Amazon Bedrock in Singapore (`ap-southeast-1`). Cohere Embed Multilingual v3 (1024 dimensions) for vectors, Nova Lite through the `apac.` inference profile for answers (`app/aws.py`). `embed()` also accepts Titan v2 if `BEDROCK_EMBED_MODEL` is changed.
 - **Vectors:** Pinecone, one namespace per tenant (`app/vector.py`).
 - **Storage:** Amazon S3 for original files; browsers upload directly with presigned URLs.
 - **Database:** PostgreSQL on Neon (`app/db.py`, schema in `infra/schema.sql`).
@@ -31,7 +31,7 @@ app/
   auth.py           Demo sign-in: users table, scrypt hashes, session cookie, Principal, require(), AUDIENCES
   graph.py          LangGraph workflow: guard → retrieve → generate | no_evidence → validate
   rag.py            Re-exports chat() from graph.py
-  aws.py            boto3 clients, Titan embeddings, Nova chat call and role-specific system prompts
+  aws.py            boto3 clients, embeddings (Cohere v3 or Titan v2), Nova chat call and role-specific system prompts
   vector.py         Pinecone index creation, upsert, search, delete (tenant namespaces + ACL filter)
   db.py             connection() context manager (new psycopg connection each call) and audit() helper
   memory.py         Chat history load/save, private to each user (chat_messages.user_sub)
@@ -94,7 +94,9 @@ Tests live in `test/test_*.py` and must not call real AWS, Pinecone or Postgres;
 - Settings come from `.env` via `app/config.py`; field names map to upper-case env vars (`pinecone_index_name` → `PINECONE_INDEX_NAME`).
 - `.env` is git-ignored. Never commit it, print its values, or paste credentials into code, docs or commit messages. `.env.example` holds placeholders only.
 - The deploy job requires these as GitHub secrets: AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION, S3_BUCKET, BEDROCK_EMBED_MODEL, BEDROCK_CHAT_MODEL, EMBED_DIM, PINECONE_API_KEY, PINECONE_INDEX_NAME, PINECONE_CLOUD, PINECONE_REGION, PINECONE_READY_TIMEOUT, DATABASE_URL, LANGSMITH_API_KEY, SESSION_SECRET, HITL_ENABLED, MEMORY_TURNS. TENANT_ID, COOKIE_SECURE, LANGSMITH_TRACING, LANGSMITH_ENDPOINT and LANGSMITH_PROJECT are not secret and are set directly in the workflow. If you add a setting the app needs at runtime, add it to `config.py`, `.env.example`, the secret validation list and the container's `docker run` env in `cicd.yaml`.
-- `EMBED_DIM` must match the Pinecone index dimension (1024 for Titan v2). Changing the embedding model means a new index and re-ingesting documents.
+- `EMBED_DIM` must match the Pinecone index dimension (1024 for Cohere Embed v3 and Titan v2). Changing the embedding model means a new index and re-ingesting documents, because vectors from different models are not comparable.
+- Cohere embeds chunks with `input_type=search_document` and questions with `search_query`: pass `kind='query'` to `embed()` for anything a user asks.
+- AWS resources live in Singapore (`ap-southeast-1`): the S3 bucket, and Bedrock calls. The app's IAM user `hound-ai-app` may only `s3:PutObject`/`s3:GetObject` under `tenants/*` in the bucket and invoke the two configured models; widen that policy if you add an AWS call. Pinecone's free plan keeps the index in `us-east-1`.
 
 ## Conventions
 

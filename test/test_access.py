@@ -49,7 +49,9 @@ class FakeIndex:
 
 class FakeBedrock:
     def invoke_model(self, **kw):
-        return {'body': SimpleNamespace(read=lambda: json.dumps({'embedding': [0.1] * 1024}).encode())}
+        self.embed_body = json.loads(kw['body'])
+        vector = [0.1] * 1024  # answers in both the Cohere and the Titan response shape
+        return {'body': SimpleNamespace(read=lambda: json.dumps({'embeddings': [vector], 'embedding': vector}).encode())}
 
     def converse(self, **kw):
         self.system = kw['system'][0]['text']
@@ -189,3 +191,11 @@ def test_chat_history_is_scoped_to_the_user(monkeypatch):
     memory.history('college', 'student', '00000000-0000-0000-0000-000000000000')
     sql, params = conn.calls[0]
     assert 'user_sub=%s' in sql and params[:2] == ('college', 'student')
+
+
+def test_cohere_embeds_questions_and_documents_differently(cloud, monkeypatch):
+    monkeypatch.setattr(aws.settings(), 'bedrock_embed_model', 'cohere.embed-multilingual-v3')
+    assert len(aws.embed('What is a linked list?', 'query')) == 1024
+    assert cloud.bedrock.embed_body['input_type'] == 'search_query'
+    aws.embed('A linked list stores nodes that point to the next node.')
+    assert cloud.bedrock.embed_body['input_type'] == 'search_document'

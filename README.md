@@ -46,8 +46,8 @@ The project demonstrates how to connect sign-in and role-based file access, docu
 | Backend | Python, FastAPI, Uvicorn | APIs and application server |
 | Frontend | HTML, CSS, JavaScript | Browser-based user interface |
 | Orchestration | LangGraph | Stateful RAG workflow |
-| LLM | Amazon Bedrock — Nova Lite | Response generation |
-| Embeddings | Amazon Bedrock — Titan Text Embeddings V2 | Document and query vectors (1,024 dimensions in this project) |
+| LLM | Amazon Bedrock — Nova Lite (APAC inference profile, called from Singapore) | Response generation |
+| Embeddings | Amazon Bedrock — Cohere Embed Multilingual v3 (Singapore) | Document and query vectors (1,024 dimensions) |
 | Vector database | Pinecone | Semantic retrieval and document chunk indexing |
 | Object storage | Amazon S3 | Original uploaded documents |
 | Relational database | PostgreSQL on Neon | Document metadata, conversations, approvals, feedback, audit |
@@ -71,7 +71,7 @@ flowchart TD
     U -->|Upload complete| API
     API --> ING[Document ingestion]
     ING -->|Read file| S3
-    ING -->|Create embeddings| TITAN[Bedrock Titan Embeddings V2]
+    ING -->|Create embeddings| EMB[Bedrock Cohere Embed v3]
     ING -->|Upsert vectors tagged allowed_groups| PC[Pinecone]
     ING --> DB[(Neon PostgreSQL)]
 
@@ -195,10 +195,10 @@ python -m pip install -r requirements.txt
 Copy `.env.example` to `.env`, then update the values for your environment:
 
 ```dotenv
-AWS_REGION=us-east-1
+AWS_REGION=ap-southeast-1
 S3_BUCKET=your-private-document-bucket
-BEDROCK_EMBED_MODEL=amazon.titan-embed-text-v2:0
-BEDROCK_CHAT_MODEL=amazon.nova-lite-v1:0
+BEDROCK_EMBED_MODEL=cohere.embed-multilingual-v3
+BEDROCK_CHAT_MODEL=apac.amazon.nova-lite-v1:0
 EMBED_DIM=1024
 
 PINECONE_API_KEY=your-pinecone-key
@@ -308,7 +308,7 @@ Add the following repository **Variables** under `Settings → Secrets and varia
 
 | Name | Example |
 | --- | --- |
-| `AWS_REGION` | `us-east-1` |
+| `AWS_REGION` | `ap-southeast-1` |
 | `ECR_REPOSITORY_NAME` | `hound-ai` |
 
 Add this repository **Secret**:
