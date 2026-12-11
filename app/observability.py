@@ -40,9 +40,9 @@ def trace(name, run_type="chain", **kwargs):
     return traceable(name=name, run_type=run_type, **kwargs)
 
 
-def conversation(thread_id, tenant):
-    """Attach thread_id and tenant metadata to every run inside one chat turn."""
-    return tracing_context(metadata={"thread_id": str(thread_id), "tenant": tenant})
+def conversation(thread_id, tenant, role=None):
+    """Attach thread_id, tenant and role metadata to every run inside one chat turn (never names or emails)."""
+    return tracing_context(metadata={"thread_id": str(thread_id), "tenant": tenant, "role": role})
 
 
 def record_llm(model, usage=None):

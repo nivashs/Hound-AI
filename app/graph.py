@@ -41,7 +41,7 @@ def no_evidence(s): return {'answer':'I could not find supporting evidence in do
 
 def generate(s):
     evidence='\n\n'.join(f'[{i+1}] {h["metadata"].get("title", "Document")}, page {h["metadata"].get("page",1)}: {h["metadata"].get("text", "")}' for i,h in enumerate(s['passages']))
-    return {'answer':answer(s['question'],evidence,s.get('history',[])),'status':'answered'}
+    return {'answer':answer(s['question'],evidence,s.get('history',[]),s['principal'].role),'status':'answered'}
 
 
 

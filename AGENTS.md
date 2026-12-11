@@ -4,14 +4,18 @@ Guidance for AI coding agents (and humans) working in this repository.
 
 ## What this is
 
-**Hound-AI** is an enterprise knowledge assistant: users upload documents, then ask questions and get answers grounded in those documents (RAG).
+**Hound-AI** is a college knowledge assistant (RAG): teachers upload documents, and everyone asks questions and gets answers grounded in the documents their role may read.
+
+- **Roles:** `admin`, `teacher`, `student`, signed in with seeded demo accounts (`app/auth.py`). A role is its user's only access group.
+- **File access:** each document is for `everyone` or `teachers` only (`AUDIENCES` in `app/auth.py`), stored in `documents.allowed_groups` and copied onto every chunk's Pinecone metadata. `app/vector.py:search` filters on it, so students can never retrieve teacher-only chunks.
+- **Behaviour:** students get a tutor-style system prompt; teachers and admins get direct answers (`ROLE_PROMPTS` in `app/aws.py`).
 
 - **Backend:** FastAPI (`app/main.py`), served by uvicorn on port 8000.
 - **Orchestration:** LangGraph (`app/graph.py`).
 - **Models:** Amazon Bedrock. Titan Text Embeddings v2 (1024 dimensions) for vectors, Nova Lite for answers (`app/aws.py`).
 - **Vectors:** Pinecone, one namespace per tenant (`app/vector.py`).
 - **Storage:** Amazon S3 for original files; browsers upload directly with presigned URLs.
-- **Database:** PostgreSQL on Render (`app/db.py`, schema in `infra/schema.sql`).
+- **Database:** PostgreSQL on Neon (`app/db.py`, schema in `infra/schema.sql`).
 - **Observability:** LangSmith tracing (`app/observability.py`), APAC endpoint, project `hound-ai`.
 - **Frontend:** plain HTML, CSS and JavaScript (`app/templates/index.html`, `app/static/`). No build step, no framework.
 
@@ -23,22 +27,23 @@ The project was renamed from an earlier name. Use **Hound-AI** for display text,
 
 ```
 app/
-  main.py           FastAPI routes, request models, HITL keyword check, UI serving
+  main.py           FastAPI routes, request models, role checks, HITL keyword check, UI serving
+  auth.py           Demo sign-in: users table, scrypt hashes, session cookie, Principal, require(), AUDIENCES
   graph.py          LangGraph workflow: guard → retrieve → generate | no_evidence → validate
   rag.py            Re-exports chat() from graph.py
-  aws.py            boto3 clients, Titan embeddings, Nova chat call and system prompt
+  aws.py            boto3 clients, Titan embeddings, Nova chat call and role-specific system prompts
   vector.py         Pinecone index creation, upsert, search, delete (tenant namespaces + ACL filter)
   db.py             connection() context manager (new psycopg connection each call) and audit() helper
-  memory.py         Chat history load/save (chat_messages table)
+  memory.py         Chat history load/save, private to each user (chat_messages.user_sub)
   guardrails.py     Deterministic regex input/output checks
-  demo_context.py   Hard-coded demo Principal (no real auth)
   observability.py  LangSmith helpers: trace(), conversation(), record_llm(), flush()
   config.py         pydantic-settings; reads .env
-  templates/, static/  Dashboard UI
+  templates/, static/  Dashboard and login UI
 worker/ingest.py    Parse PDF/DOCX/TXT/MD → chunk → embed → upsert → mark document ready
-infra/schema.sql    Tables: documents, chat_messages, approvals, feedback, audit_events
-scripts/init_db.py  Applies infra/schema.sql to DATABASE_URL (safe to rerun)
-test.py, test/bedrock_test.py  Manual smoke scripts, not an automated test suite
+infra/schema.sql    Tables: documents, chat_messages, approvals, feedback, audit_events, users
+scripts/init_db.py  Applies infra/schema.sql and seeds the demo accounts from DEMO_PASSWORD (safe to rerun)
+test/test_access.py Automated access tests (pytest; Pinecone, Bedrock and Postgres stubbed)
+test.py, test/bedrock_test.py  Manual smoke scripts that call real AWS (not collected by pytest)
 docs/               Setup guides, architecture diagram, project PDF
 .github/workflows/cicd.yaml  CI/CD pipeline
 ```
@@ -49,32 +54,34 @@ Python 3.12 (the Docker image uses 3.12; CI checks syntax with 3.11, so avoid 3.
 
 ```bash
 pip install -r requirements.txt
-cp .env.example .env        # then fill in real values; never commit .env
-python scripts/init_db.py   # create tables (needs DATABASE_URL)
+cp .env.example .env        # then fill in real values, including SESSION_SECRET and DEMO_PASSWORD; never commit .env
+python scripts/init_db.py   # create tables and the admin/teacher/student accounts (needs DATABASE_URL)
 python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-- UI at `http://127.0.0.1:8000/`, API docs at `/api/docs`.
+- UI at `http://127.0.0.1:8000/` (redirects to `/login`), API docs at `/api/docs`. Sign in as `admin`, `teacher` or `student` with `DEMO_PASSWORD`.
+- The app refuses to start without `SESSION_SECRET`.
 - `/health/live` always answers; `/health/ready` checks the database.
 - Real AWS, Pinecone and Postgres credentials are needed for anything beyond the health endpoints. There are no local mocks.
 - Ingestion is **synchronous**: `POST /api/documents/complete` calls `worker.ingest.process_s3_key` inside the request. There is no separate worker process or queue.
 
 ## Checks before you finish
 
-There is no unit-test suite or linter configured. At minimum run what CI runs:
+Run what CI runs (no linter is configured):
 
 ```bash
 python -m compileall -q app worker scripts
+pip install -r requirements-dev.txt && pytest -q
 ```
 
-If you add tests, use pytest under `test/` and add the step to the `integration` job in `cicd.yaml`.
+Tests live in `test/test_*.py` and must not call real AWS, Pinecone or Postgres; stub them like `test/test_access.py` does. Any change to roles, audiences, the search filter or route permissions needs a test there.
 
 ## Branches and deployment
 
 - **`main`** is the working branch. Pushing to `main` does **not** deploy.
 - **`production`** is protected: no direct pushes (admins included), no force pushes, no deletion. Changes arrive only through a pull request from `main`.
 - **Merging into `production` triggers the full CI/CD pipeline** (`.github/workflows/cicd.yaml`), and so does a manual dispatch:
-  1. `integration`: syntax check on ubuntu-latest.
+  1. `integration`: syntax check and `pytest` on ubuntu-latest.
   2. `build-and-push-ecr-image`: builds the Docker image and pushes it to Amazon ECR, tagged with the commit SHA.
   3. Deploy: runs on a **self-hosted runner labelled `hound-ai-ec2`**, validates every required secret, then replaces the `hound-ai` container on EC2 (port 8000) and checks its health.
 - Agents must not merge to `production`, run the workflow, or change branch protection unless the user explicitly asks.
@@ -84,13 +91,15 @@ If you add tests, use pytest under `test/` and add the step to the `integration`
 
 - Settings come from `.env` via `app/config.py`; field names map to upper-case env vars (`pinecone_index_name` → `PINECONE_INDEX_NAME`).
 - `.env` is git-ignored. Never commit it, print its values, or paste credentials into code, docs or commit messages. `.env.example` holds placeholders only.
-- The deploy job requires these as GitHub secrets: AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION, S3_BUCKET, BEDROCK_EMBED_MODEL, BEDROCK_CHAT_MODEL, EMBED_DIM, PINECONE_API_KEY, PINECONE_INDEX_NAME, PINECONE_CLOUD, PINECONE_REGION, PINECONE_READY_TIMEOUT, DATABASE_URL, LANGSMITH_API_KEY, HITL_ENABLED, MEMORY_TURNS. LANGSMITH_TRACING, LANGSMITH_ENDPOINT and LANGSMITH_PROJECT are not secret and are set directly in the workflow. If you add a setting the app needs at runtime, add it to `config.py`, `.env.example`, the secret validation list and the container's `docker run` env in `cicd.yaml`.
+- The deploy job requires these as GitHub secrets: AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION, S3_BUCKET, BEDROCK_EMBED_MODEL, BEDROCK_CHAT_MODEL, EMBED_DIM, PINECONE_API_KEY, PINECONE_INDEX_NAME, PINECONE_CLOUD, PINECONE_REGION, PINECONE_READY_TIMEOUT, DATABASE_URL, LANGSMITH_API_KEY, SESSION_SECRET, HITL_ENABLED, MEMORY_TURNS. TENANT_ID, COOKIE_SECURE, LANGSMITH_TRACING, LANGSMITH_ENDPOINT and LANGSMITH_PROJECT are not secret and are set directly in the workflow. If you add a setting the app needs at runtime, add it to `config.py`, `.env.example`, the secret validation list and the container's `docker run` env in `cicd.yaml`.
 - `EMBED_DIM` must match the Pinecone index dimension (1024 for Titan v2). Changing the embedding model means a new index and re-ingesting documents.
 
 ## Conventions
 
 - Keep the existing compact style in `app/` (short functions, minimal abstraction); match the file you are editing rather than reformatting it.
-- Every tenant-scoped query must filter on `tenant_id`, and Pinecone calls must use the tenant namespace from `vector.namespace()`. Get identity from the `principal` dependency, never from request bodies.
+- Every tenant-scoped query must filter on `tenant_id`, and Pinecone calls must use the tenant namespace from `vector.namespace()`. Get identity from the `principal` dependency (or `require(...)` for role checks), never from request bodies.
+- Access control is enforced by data filters, not prompts: document visibility comes from `allowed_groups` in Postgres and Pinecone. Role prompts only shape how allowed documents are used. Chat history queries filter on `user_sub` as well as `tenant_id`.
+- The audience is fixed at upload. Changing it would need every chunk's Pinecone metadata updated too, so it is not supported; delete and re-upload instead.
 - Record security-relevant events with `db.audit()` (blocked input/output, approval requests and decisions, uploads).
 - Use parameterised SQL (`%s` placeholders). Never build SQL with string formatting.
 - Schema changes go in `infra/schema.sql` using `CREATE ... IF NOT EXISTS` / additive `ALTER`s so `scripts/init_db.py` stays safe to rerun. There is no migration tool.
@@ -106,8 +115,9 @@ If you add tests, use pytest under `test/` and add the step to the `integration`
 
 ## Known limitations (don't "fix" silently; raise them)
 
-- **No authentication.** `app/demo_context.py` returns a fixed admin principal for every request.
+- **Demo accounts, not production identity.** Three seeded users share `DEMO_PASSWORD`; there is no sign-up, password reset, MFA, lockout or SSO.
 - **HITL is keyword-based** (`delete`, `export`, `send to`, `update policy` in `main.py`) and only records an approval; approving does not execute anything.
+- **Tutor mode is a prompt**, so a determined student can sometimes talk the model out of it. It does not protect teacher-only files; the search filter does.
 - **Guardrails are regexes** in `app/guardrails.py`; they are a demo control, not a security boundary.
 - **Deploy has downtime and no rollback:** the old container is removed before the new one starts.
 

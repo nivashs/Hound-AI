@@ -8,7 +8,7 @@ class Settings(BaseSettings):
     aws_access_key_id:str=''
     aws_secret_access_key:str=''
     s3_bucket:str=''
-    database_url:str=''  # Render PostgreSQL External Database URL
+    database_url:str=''  # Neon PostgreSQL connection string (with sslmode=require)
     bedrock_embed_model:str='amazon.titan-embed-text-v2:0'
     bedrock_chat_model:str='amazon.nova-lite-v1:0'
     embed_dim:int=1024
@@ -21,6 +21,11 @@ class Settings(BaseSettings):
     min_relevance:float=0.25
     hitl_enabled:bool=True
     memory_turns:int=6
+    tenant_id:str='college'  # the college; Pinecone namespace tenant-<id>
+    session_secret:str=''  # signs the login cookie; required
+    session_hours:int=8
+    cookie_secure:bool=False  # set true when served over https
+    demo_password:str=''  # used only by scripts/init_db.py to seed demo accounts
 
 
 @lru_cache

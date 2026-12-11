@@ -142,3 +142,31 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   #chatView .hero{margin:5px auto}
   #chatView .hero h2{font-size:19px}
 }
+
+/* Signed-in user, roles and audience */
+.user-card{display:flex;align-items:center;gap:10px}
+.avatar{width:30px;height:30px;border-radius:50%;background:var(--surface-3);color:var(--text);display:grid;place-items:center;font-weight:600;font-size:13px;text-transform:uppercase}
+.user-name{font-size:13px;font-weight:600;color:var(--text)}
+.role-badge,.audience{display:inline-block;font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;border-radius:999px;padding:2px 8px;margin-top:2px;background:var(--surface-3);color:var(--muted)}
+.role-badge.admin{background:var(--text);color:var(--bg)}
+.role-badge.teacher,.audience.teachers{background:var(--accent-soft);color:var(--accent-text)}
+.role-badge.student,.audience.everyone{background:var(--ok-bg);color:var(--ok)}
+#signOut{width:100%}
+select{font:inherit;font-size:13px;background:var(--surface);border:1px solid var(--border-strong);color:var(--text);padding:7px 10px;border-radius:7px}
+.field{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.doc-row{display:flex;justify-content:space-between;align-items:center;gap:12px}
+
+/* Login page */
+.login-body{min-height:100vh;display:grid;place-items:center;padding:24px}
+.login-wrap{width:100%;max-width:400px;display:flex;flex-direction:column;gap:22px}
+.login-wrap .logo{margin:0;justify-content:center}
+.login-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:28px;display:flex;flex-direction:column;gap:14px;box-shadow:var(--shadow)}
+.login-card h1{margin:0;font-size:24px}
+.login-card p{margin:0;color:var(--muted)}
+.field-stack{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:500}
+.field-stack input{padding:10px 12px}
+.login-error{color:var(--bad);font-size:13px;min-height:18px}
+.demo-note{border-top:1px solid var(--border);padding-top:14px;display:flex;flex-direction:column;gap:8px}
+.demo-users{display:flex;gap:8px}
+.demo-users button{border-radius:999px;padding:5px 14px;font-family:var(--mono);font-size:12px}
+.demo-note small{color:var(--faint);font-size:12px}

@@ -1,0 +1,15 @@
+// Demo sign-in. The server sets an HttpOnly session cookie; no token is stored in the browser.
+const $=id=>document.getElementById(id);
+document.querySelectorAll('[data-user]').forEach(b=>b.onclick=()=>{$('username').value=b.dataset.user;$('password').focus()});
+$('loginForm').onsubmit=async e=>{
+  e.preventDefault();$('loginError').textContent='';
+  const btn=e.submitter;btn.disabled=true;
+  try{
+    const res=await fetch('/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({username:$('username').value,password:$('password').value})});
+    if(res.ok){location.href='/';return}
+    const data=await res.json().catch(()=>({}));
+    $('loginError').textContent=res.status===401?'Incorrect username or password.':(data.detail&&typeof data.detail==='string'?data.detail:'Sign-in failed. Try again.');
+  }catch{$('loginError').textContent='Could not reach the server.'}
+  finally{btn.disabled=false}
+};

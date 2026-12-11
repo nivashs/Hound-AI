@@ -40,6 +40,14 @@ jobs:
         run: |
           python -m compileall -q app worker scripts
 
+      - name: Install Dependencies
+        run: |
+          pip install -r requirements-dev.txt
+
+      - name: Run Tests
+        run: |
+          pytest -q
+
   # ==========================================
   # 2. CONTINUOUS DELIVERY - BUILD AND PUSH ECR
   # ==========================================
@@ -173,6 +181,8 @@ jobs:
 
           LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
 
+          SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+
           HITL_ENABLED: ${{ secrets.HITL_ENABLED }}
           MEMORY_TURNS: ${{ secrets.MEMORY_TURNS }}
 
@@ -194,6 +204,7 @@ jobs:
             PINECONE_READY_TIMEOUT
             DATABASE_URL
             LANGSMITH_API_KEY
+            SESSION_SECRET
             HITL_ENABLED
             MEMORY_TURNS
           )
@@ -251,6 +262,11 @@ jobs:
           LANGSMITH_ENDPOINT: https://apac.api.smith.langchain.com
           LANGSMITH_PROJECT: hound-ai
 
+          # Sign-in (demo accounts are seeded separately with scripts/init_db.py)
+          SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+          TENANT_ID: college
+          COOKIE_SECURE: "false"  # set "true" once the site is served over https
+
           # Application
           HITL_ENABLED: ${{ secrets.HITL_ENABLED }}
           MEMORY_TURNS: ${{ secrets.MEMORY_TURNS }}
@@ -279,6 +295,9 @@ jobs:
             -e LANGSMITH_TRACING \
             -e LANGSMITH_ENDPOINT \
             -e LANGSMITH_PROJECT \
+            -e SESSION_SECRET \
+            -e TENANT_ID \
+            -e COOKIE_SECURE \
             -e HITL_ENABLED \
             -e MEMORY_TURNS \
             -p 8000:8000 \
@@ -306,7 +325,7 @@ jobs:
           curl --fail --silent --show-error \
             --retry 5 \
             --retry-delay 3 \
-            http://127.0.0.1:8000/ \
+            http://127.0.0.1:8000/health/live \
             > /dev/null
 
           echo "Hound-AI deployed successfully"

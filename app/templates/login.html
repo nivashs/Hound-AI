@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign in | Hound-AI</title>
+<script>(()=>{document.documentElement.dataset.theme=localStorage.getItem('hound_theme')||'light'})()</script>
+<link rel="stylesheet" href="/static/css/styles.css?v=roles-1"></head>
+<body class="login-body"><main class="login-wrap">
+<div class="logo"><div class="logo-mark"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg></div><div class="logo-text">Hound-AI<small>Campus knowledge</small></div></div>
+<form id="loginForm" class="login-card">
+<h1>Sign in</h1><p>Answers grounded in your college's documents, filtered by your role.</p>
+<label class="field-stack">Username<input id="username" autocomplete="username" required autofocus></label>
+<label class="field-stack">Password<input id="password" type="password" autocomplete="current-password" required></label>
+<div id="loginError" class="login-error" role="alert"></div>
+<button type="submit">Sign in</button>
+<div class="demo-note"><span class="eyebrow" style="margin:0">Demo accounts</span>
+<div class="demo-users"><button type="button" data-user="student">student</button><button type="button" data-user="teacher">teacher</button><button type="button" data-user="admin">admin</button></div>
+<small>Click one to fill the username. The password is the demo password set for this deployment.</small></div>
+</form></main>
+<script src="/static/js/login.js?v=roles-1"></script></body></html>
