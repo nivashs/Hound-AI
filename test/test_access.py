@@ -15,6 +15,7 @@ import app.aws as aws
 import app.memory as memory
 import app.vector as vector
 from app.auth import AUDIENCES, Principal, hash_password
+from app.config import settings
 from app.graph import chat
 
 # --- Fake Pinecone: two chunks, one per audience --------------------------------------
@@ -161,6 +162,19 @@ def test_role_permissions(client, role, method, path, expected):
     body = {'filename': 'x.pdf'} if 'uploads' in path else {'document_id': '00000000-0000-0000-0000-000000000000'}
     res = client.post(path, json=body) if method == 'post' else client.get(path)
     assert res.status_code == expected
+
+
+def test_demo_login_is_off_by_default(client, monkeypatch):
+    monkeypatch.setattr(settings(), 'demo_login', False)
+    assert client.post('/auth/demo/admin').status_code == 404
+    assert client.get('/api/documents').status_code == 401
+
+
+def test_demo_login_signs_in_with_that_role_only(client, monkeypatch):
+    monkeypatch.setattr(settings(), 'demo_login', True)
+    assert client.post('/auth/demo/student').json() == {'name': 'Demo Student', 'role': 'student'}
+    assert client.get('/api/approvals').status_code == 403
+    assert client.post('/auth/demo/superuser').status_code == 422
 
 
 def test_sign_out_ends_the_session(client):

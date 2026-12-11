@@ -214,6 +214,7 @@ TENANT_ID=college
 SESSION_SECRET=long-random-string   # python -c "import secrets; print(secrets.token_urlsafe(48))"
 COOKIE_SECURE=false                 # true when served over https
 DEMO_PASSWORD=choose-a-demo-password
+DEMO_LOGIN=false                    # true: one-click demo sign-in, no password
 
 LANGSMITH_TRACING=true
 LANGSMITH_ENDPOINT=https://apac.api.smith.langchain.com

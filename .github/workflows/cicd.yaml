@@ -266,6 +266,7 @@ jobs:
           SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
           TENANT_ID: college
           COOKIE_SECURE: "false"  # set "true" once the site is served over https
+          DEMO_LOGIN: "false"  # "true" lets anyone sign in as any demo role, including admin, with one click
 
           # Application
           HITL_ENABLED: ${{ secrets.HITL_ENABLED }}
@@ -298,6 +299,7 @@ jobs:
             -e SESSION_SECRET \
             -e TENANT_ID \
             -e COOKIE_SECURE \
+            -e DEMO_LOGIN \
             -e HITL_ENABLED \
             -e MEMORY_TURNS \
             -p 8000:8000 \

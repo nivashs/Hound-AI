@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     session_hours:int=8
     cookie_secure:bool=False  # set true when served over https
     demo_password:str=''  # used only by scripts/init_db.py to seed demo accounts
+    demo_login:bool=False  # one-click sign-in as any demo account (no password); for demos only
 
 
 @lru_cache

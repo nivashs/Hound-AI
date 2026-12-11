@@ -63,7 +63,7 @@ def home(request:Request):
 @app.get('/login',response_class=HTMLResponse)
 def login_page(request:Request):
     if request.session.get('user'): return RedirectResponse('/',303)
-    return templates.TemplateResponse('login.html',{'request':request})
+    return templates.TemplateResponse('login.html',{'request':request,'demo_login':settings().demo_login})
 
 
 

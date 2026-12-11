@@ -61,6 +61,7 @@ python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 
 - UI at `http://127.0.0.1:8000/` (redirects to `/login`), API docs at `/api/docs`. Sign in as `admin`, `teacher` or `student` with `DEMO_PASSWORD`.
 - The app refuses to start without `SESSION_SECRET`.
+- `DEMO_LOGIN=true` makes the login page's demo buttons sign in with one click (`POST /auth/demo/{role}`), no password. It is off by default and in the deploy workflow, because it lets anyone sign in as admin.
 - `/health/live` always answers; `/health/ready` checks the database.
 - Real AWS, Pinecone and Postgres credentials are needed for anything beyond the health endpoints. There are no local mocks.
 - Ingestion is **synchronous**: `POST /api/documents/complete` calls `worker.ingest.process_s3_key` inside the request. There is no separate worker process or queue.

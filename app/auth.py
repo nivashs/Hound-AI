@@ -8,6 +8,7 @@ import hashlib
 import hmac
 import secrets
 from dataclasses import dataclass
+from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from app.config import settings
@@ -87,6 +88,22 @@ def login(body: Login, request: Request):
         audit(conn, username, user['tenant_id'] if user else settings().tenant_id,
               'login' if user else 'login_failed', {})
     if not user: raise HTTPException(401, 'Incorrect username or password')
+    return start_session(request, user)
+
+
+@router.post('/auth/demo/{role}')
+def demo_login(role: Literal['admin', 'teacher', 'student'], request: Request):
+    """One-click sign-in as a seeded demo account. Off unless DEMO_LOGIN=true."""
+    if not settings().demo_login: raise HTTPException(404, 'Not found')
+    with connection() as conn:
+        user = conn.execute('SELECT username,display_name,role,tenant_id FROM users WHERE username=%s AND role=%s',
+                            (role, role)).fetchone()
+        if user: audit(conn, user['username'], user['tenant_id'], 'demo_login', {})
+    if not user: raise HTTPException(404, 'Demo account missing; run scripts/init_db.py with DEMO_PASSWORD set')
+    return start_session(request, user)
+
+
+def start_session(request: Request, user):
     request.session.clear()  # never reuse a pre-login session
     request.session['user'] = {'subject': user['username'], 'name': user['display_name'],
                                'role': user['role'], 'tenant': user['tenant_id']}

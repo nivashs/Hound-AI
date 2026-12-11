@@ -10,8 +10,8 @@
 <label class="field-stack">Password<input id="password" type="password" autocomplete="current-password" required></label>
 <div id="loginError" class="login-error" role="alert"></div>
 <button type="submit">Sign in</button>
-<div class="demo-note"><span class="eyebrow" style="margin:0">Demo accounts</span>
+<div class="demo-note" data-one-click="{{ 'true' if demo_login else 'false' }}"><span class="eyebrow" style="margin:0">{{ 'Try a demo account' if demo_login else 'Demo accounts' }}</span>
 <div class="demo-users"><button type="button" data-user="student">student</button><button type="button" data-user="teacher">teacher</button><button type="button" data-user="admin">admin</button></div>
-<small>Click one to fill the username. The password is the demo password set for this deployment.</small></div>
+<small>{{ 'Click one to sign in straight away, no password needed.' if demo_login else 'Click one to fill the username. The password is the demo password set for this deployment.' }}</small></div>
 </form></main>
-<script src="/static/js/login.js?v=roles-1"></script></body></html>
+<script src="/static/js/login.js?v=demo-1"></script></body></html>
