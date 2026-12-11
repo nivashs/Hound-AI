@@ -1,0 +1,276 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>CS102 Lecture 5: Linked Lists</title><link rel="stylesheet" href="style.css">
+<style>
+/* Continuous flow: the text breaks across pages naturally; Chrome prints the page number in the bottom margin. */
+@page{margin:18mm 18mm 20mm;
+  @bottom-left{content:"CS102 · Lecture 5 · Linked Lists · Northbridge College";font-family:-apple-system,Arial,sans-serif;font-size:8.5pt;color:#777}
+  @bottom-right{content:"Page " counter(page) " of " counter(pages);font-family:-apple-system,Arial,sans-serif;font-size:8.5pt;color:#777}}
+h2{page-break-after:avoid;border-bottom:1px solid #dde1e6;padding-bottom:1mm}
+h3{page-break-after:avoid}
+pre,table,.box,.diagram{page-break-inside:avoid}
+.diagram{font-family:Menlo,"Courier New",monospace;font-size:9.5pt;background:#fff;border:1px dashed #9aa5b4;padding:3mm;white-space:pre;margin:2mm 0 4mm}
+.tip{border-left:4px solid #13315c;background:#f3f6fb;padding:2.5mm 4mm;margin:3mm 0}
+.warn{border-left:4px solid #b42318;background:#fdf3f2;padding:2.5mm 4mm;margin:3mm 0}
+</style></head><body>
+
+<div class="masthead"><b>CS102 Data Structures</b><span>Northbridge College · Lecture 5 · Week 5</span></div>
+<h1>Lecture 5: Linked Lists</h1>
+<div class="meta">Lecturer: Dr. Amara Osei · Lectures on Monday and Thursday of Week 5 · Fictional sample document for testing Hound-AI</div>
+
+<h2>Learning outcomes</h2>
+<p>By the end of this lecture you should be able to:</p>
+<ol>
+<li>Explain how a linked list stores a sequence using nodes and references, and how this differs from a Python list (a dynamic array).</li>
+<li>Implement a <code>LinkedList</code> class in Python with traversal, search, insertion and deletion.</li>
+<li>Handle the edge cases that cause most linked-list bugs: the empty list, a one-node list, the head and the tail.</li>
+<li>Describe doubly linked and circular lists, and explain when each is useful.</li>
+<li>Use the two-pointer ("runner") technique and recursion on linked lists.</li>
+<li>State and justify the time complexity of every operation, and choose the right structure for a problem.</li>
+</ol>
+
+<h2>1. Why linked lists?</h2>
+<p>A Python list stores its elements in one <b>contiguous block of memory</b>. That makes indexing fast: the address of element <i>k</i> is the start address plus <i>k</i> times the element size, so <code>items[k]</code> is O(1). The cost appears when you insert or delete near the front. To insert at position 0, every existing element must shift one place to the right, which is O(n). When the block is full, Python allocates a bigger block and copies everything across.</p>
+<p>A <b>linked list</b> makes the opposite trade-off. Elements live in separate <b>nodes</b> scattered through memory, and each node records where the next one is. Nothing ever needs to shift: inserting or removing a node only changes one or two references. The price is that you can no longer jump straight to element <i>k</i>; you have to walk there.</p>
+<div class="diagram">Python list (contiguous):   [ 3 ][ 7 ][ 2 ][ 9 ]      items[2] -> jump straight to the third slot
+
+Linked list (scattered):    head
+                              |
+                              v
+                            [3|*]--->[7|*]--->[2|*]--->[9|None]
+                            value/next  each node points to the next</div>
+
+<h2>2. Nodes and references</h2>
+<p>A node holds two things: a <b>value</b> and a <b>reference</b> to the next node. In Python a reference is simply a variable that names an object, so a node's <code>next</code> attribute is either another <code>Node</code> or <code>None</code>.</p>
+<pre>class Node:
+    """One element of a singly linked list."""
+    def __init__(self, value, next=None):
+        self.value = value
+        self.next = next
+
+    def __repr__(self):
+        return f"Node({self.value!r})"</pre>
+<p>Building the list 3 → 7 → 2 by hand:</p>
+<pre>head = Node(3)
+head.next = Node(7)
+head.next.next = Node(2)
+# or in one expression:
+head = Node(3, Node(7, Node(2)))</pre>
+<p>The list as a whole is identified only by its <b>head</b>, the first node. If you lose the reference to the head, the whole list is lost; Python's garbage collector will eventually reclaim nodes that nothing refers to. The last node is the <b>tail</b>, and its <code>next</code> is <code>None</code>.</p>
+<div class="tip"><b>Tip:</b> when working on linked-list code, draw boxes and arrows on paper and update the drawing line by line. Almost every linked-list bug is a reference that points somewhere you did not expect.</div>
+
+<h2>3. A LinkedList class</h2>
+<p>Passing a bare <code>head</code> around works, but it forces every function to return the new head whenever the front of the list changes. Wrapping the list in a class keeps the head, the tail and the size together and makes the operations safer to use.</p>
+<pre>class LinkedList:
+    def __init__(self, values=()):
+        self.head = None    # first node, or None when empty
+        self.tail = None    # last node, or None when empty
+        self.size = 0       # kept up to date by every method
+        for v in values:
+            self.append(v)
+
+    def __len__(self):
+        return self.size    # O(1): we never count by walking the list
+
+    def __iter__(self):
+        current = self.head
+        while current is not None:
+            yield current.value
+            current = current.next
+
+    def __repr__(self):
+        return " -> ".join(repr(v) for v in self) or "(empty)"</pre>
+<p>Two design choices matter here. Storing <code>size</code> makes <code>len()</code> O(1) instead of O(n), as long as every method that adds or removes a node updates it. Storing <code>tail</code> makes appending O(1) instead of O(n), as long as every method that changes the last node updates it. These are <b>class invariants</b>: facts that must be true before and after every method call.</p>
+
+<h2>4. Traversal and search</h2>
+<p>Every walk through a linked list uses the same pattern: start a reference at the head and follow <code>next</code> until it becomes <code>None</code>.</p>
+<pre>    def contains(self, target):
+        current = self.head
+        while current is not None:
+            if current.value == target:
+                return True
+            current = current.next
+        return False
+
+    def get(self, index):
+        if not 0 &lt;= index &lt; self.size:
+            raise IndexError("index out of range")
+        current = self.head
+        for _ in range(index):
+            current = current.next
+        return current.value</pre>
+<p><code>contains</code> is O(n) in the worst case, the same as searching a Python list. <code>get(k)</code> is O(k), because it must follow <i>k</i> references; for a Python list the same operation is O(1). If your code calls <code>get</code> inside a loop over all indexes, the total cost becomes O(n²). Iterate with <code>for value in my_list</code> instead, which is O(n) overall.</p>
+
+<h2>5. Insertion</h2>
+<h3>5.1 At the front</h3>
+<pre>    def push_front(self, value):
+        node = Node(value, self.head)
+        self.head = node
+        if self.tail is None:      # the list was empty
+            self.tail = node
+        self.size += 1</pre>
+<p>This is O(1): it creates one node and changes two references, no matter how long the list is.</p>
+<h3>5.2 At the end</h3>
+<pre>    def append(self, value):
+        node = Node(value)
+        if self.tail is None:      # empty list: new node is head and tail
+            self.head = self.tail = node
+        else:
+            self.tail.next = node
+            self.tail = node
+        self.size += 1</pre>
+<p>With a tail reference this is O(1). Without one you would have to walk to the last node first, making it O(n).</p>
+<h3>5.3 After a node you already hold</h3>
+<pre>    def insert_after(self, node, value):
+        new = Node(value, node.next)
+        node.next = new
+        if node is self.tail:
+            self.tail = new
+        self.size += 1</pre>
+<p>The order of the two assignments matters. The new node must take <code>node.next</code> <i>before</i> <code>node.next</code> is overwritten; doing it the other way round loses the rest of the list.</p>
+<h3>5.4 At an index</h3>
+<p>To insert at position <i>i</i>, walk to the node at position <i>i</i> − 1 and call <code>insert_after</code>. Position 0 is a special case handled by <code>push_front</code>, and position <code>size</code> is <code>append</code>. Walking to the position costs O(i), so inserting at an arbitrary index is O(n) overall.</p>
+
+<h2>6. Deletion</h2>
+<h3>6.1 From the front</h3>
+<pre>    def pop_front(self):
+        if self.head is None:
+            raise IndexError("pop from empty list")
+        node = self.head
+        self.head = node.next
+        if self.head is None:      # removed the only node
+            self.tail = None
+        self.size -= 1
+        return node.value</pre>
+<h3>6.2 By value</h3>
+<p>In a singly linked list a node does not know its predecessor, so to unlink a node you must stop at the node <i>before</i> it and make that node skip over it. A common way is to move a reference called <code>prev</code> along the list and look one node ahead:</p>
+<div class="diagram">before:  prev            target
+           |               |
+           v               v
+         [4|*]---------->[9|*]---------->[1|None]
+
+after:   prev.next = target.next
+         [4|*]--------------------------->[1|None]      (9 is no longer reachable)</div>
+<p>Three cases need care: the list is empty; the value is in the head (there is no node before it, so the head itself moves); and the value is in the tail (the tail reference must move back to <code>prev</code>). Updating <code>size</code> only when a node was actually removed keeps the invariant true. Deleting by value is O(n) because of the search; the unlinking itself is O(1).</p>
+<div class="warn"><b>Common bug:</b> deleting the tail node but forgetting to update <code>self.tail</code>. The next <code>append</code> then attaches the new node to a node that is no longer in the list, and the value silently disappears.</div>
+
+<h2>7. Dummy (sentinel) nodes</h2>
+<p>Most of the special cases above exist because the head has no predecessor. A <b>dummy node</b> (also called a <b>sentinel</b>) removes them: the list always starts with one extra node that holds no real value, and the real first element is <code>dummy.next</code>. Every real node now has a predecessor, so inserting or deleting at the front uses exactly the same code as anywhere else.</p>
+<pre>dummy = Node(None)            # never holds a real value
+dummy.next = Node(3, Node(7)) # real list: 3 -> 7
+prev = dummy                  # deleting the first real node is no longer a special case
+prev.next = prev.next.next    # list is now: 7</pre>
+<p>Sentinels cost one extra node of memory and are widely used in library implementations because they make the code shorter and harder to get wrong.</p>
+
+<h2>8. Doubly linked lists</h2>
+<p>In a <b>doubly linked list</b> each node also stores a reference to the <b>previous</b> node. You can walk the list in both directions, and, more importantly, you can remove a node in O(1) when you hold a reference to it, because the node can reach its own predecessor.</p>
+<pre>class DNode:
+    def __init__(self, value):
+        self.value = value
+        self.prev = None
+        self.next = None
+
+def unlink(node):                       # O(1), given the node itself
+    if node.prev is not None:
+        node.prev.next = node.next
+    if node.next is not None:
+        node.next.prev = node.prev</pre>
+<p>The costs are one extra reference per node and more references to keep consistent on every insert and delete. Python's <code>collections.deque</code> is built from linked blocks and gives O(1) appends and pops at both ends; use it in real code when you need a queue.</p>
+
+<h2>9. Circular linked lists</h2>
+<p>In a <b>circular</b> list the tail's <code>next</code> points back to the head instead of <code>None</code>. There is no natural end, so a loop over the list must stop when it returns to its starting node. Circular lists suit problems that cycle through items forever, such as a round-robin scheduler giving each process a turn, or players taking turns in a game.</p>
+<div class="diagram">  +--> [A|*] --> [B|*] --> [C|*] --+
+  |                                |
+  +--------------------------------+      C.next is A</div>
+<div class="warn"><b>Careful:</b> the traversal pattern from section 4 never terminates on a circular list, because <code>current</code> never becomes <code>None</code>.</div>
+
+<h2>10. The two-pointer ("runner") technique</h2>
+<p>Several classic problems are solved by moving two references through the list at different speeds or with a fixed gap between them. Each runs in O(n) time and O(1) extra space.</p>
+<h3>10.1 Find the middle node</h3>
+<pre>def middle(head):
+    slow = fast = head
+    while fast is not None and fast.next is not None:
+        slow = slow.next          # one step
+        fast = fast.next.next     # two steps
+    return slow                   # when fast reaches the end, slow is halfway</pre>
+<h3>10.2 Detect a cycle (Floyd's algorithm)</h3>
+<p>If a bug or a malicious input creates a loop, ordinary traversal runs forever. Floyd's "tortoise and hare" algorithm detects it: the fast reference moves two steps per iteration and the slow one moves one. If there is a cycle, the fast reference eventually laps the slow one and they meet; if there is none, the fast reference reaches <code>None</code>.</p>
+<pre>def has_cycle(head):
+    slow = fast = head
+    while fast is not None and fast.next is not None:
+        slow = slow.next
+        fast = fast.next.next
+        if slow is fast:
+            return True
+    return False</pre>
+<h3>10.3 The k-th node from the end</h3>
+<p>Move a <code>lead</code> reference <i>k</i> nodes ahead, then move <code>lead</code> and a second reference together until <code>lead</code> reaches the end. The second reference is then <i>k</i> nodes from the end, found in a single pass without knowing the length.</p>
+
+<h2>11. Recursion on linked lists</h2>
+<p>A linked list is a <b>recursive structure</b>: a list is either empty (<code>None</code>) or a node followed by a smaller list. That makes many operations natural to write recursively, with the empty list as the base case.</p>
+<pre>def length(node):
+    if node is None:              # base case: the empty list
+        return 0
+    return 1 + length(node.next)  # one node plus the rest
+
+def print_backwards(node):
+    if node is None:
+        return
+    print_backwards(node.next)    # print the rest first...
+    print(node.value)             # ...then this node</pre>
+<p>Each recursive call uses a frame on the call stack, so these functions use O(n) memory. Python limits recursion depth to about 1,000 calls by default, so recursive linked-list code fails with <code>RecursionError</code> on long lists. Prefer loops in production code; use recursion when it makes an algorithm much clearer, and know its limits.</p>
+
+<h2>12. Time and space complexity</h2>
+<table>
+<tr><th>Operation</th><th>Singly linked (head + tail)</th><th>Doubly linked</th><th>Python list</th></tr>
+<tr><td>Access the k-th element</td><td>O(k)</td><td>O(min(k, n − k))</td><td>O(1)</td></tr>
+<tr><td>Search for a value</td><td>O(n)</td><td>O(n)</td><td>O(n)</td></tr>
+<tr><td>Insert at the front</td><td>O(1)</td><td>O(1)</td><td>O(n)</td></tr>
+<tr><td>Insert at the end</td><td>O(1)</td><td>O(1)</td><td>O(1) amortised</td></tr>
+<tr><td>Insert after a node you hold</td><td>O(1)</td><td>O(1)</td><td>O(n)</td></tr>
+<tr><td>Delete from the front</td><td>O(1)</td><td>O(1)</td><td>O(n)</td></tr>
+<tr><td>Delete from the end</td><td>O(n): must find the node before the tail</td><td>O(1)</td><td>O(1)</td></tr>
+<tr><td>Delete a node you hold</td><td>O(n): must find its predecessor</td><td>O(1)</td><td>O(n)</td></tr>
+<tr><td>Length</td><td>O(1) with a stored size</td><td>O(1) with a stored size</td><td>O(1)</td></tr>
+</table>
+<p><b>Memory.</b> Every node carries the overhead of a Python object plus one reference (singly) or two (doubly), so a linked list of <i>n</i> integers uses several times the memory of a Python list of the same integers. Nodes are also scattered in memory, which makes traversal slower in practice than walking an array, because the processor's cache cannot predict where the next node is.</p>
+
+<h2>13. Where linked lists are used</h2>
+<ul>
+<li><b>Stacks and queues:</b> push and pop at the head, or enqueue at the tail and dequeue at the head, all in O(1). This is next week's topic.</li>
+<li><b>Hash tables with chaining:</b> each bucket keeps a short linked list of the keys that hash to it (Week 8).</li>
+<li><b>Graphs:</b> an adjacency list stores each vertex's neighbours, often as linked lists (Week 11).</li>
+<li><b>LRU caches:</b> a dictionary combined with a doubly linked list gives O(1) lookups and O(1) "move to most recently used".</li>
+<li><b>Editors and media players:</b> undo histories and playlists where items are inserted next to the current position.</li>
+</ul>
+
+<h2>14. Common mistakes and how to debug them</h2>
+<table>
+<tr><th>Symptom</th><th>Likely cause</th><th>Fix</th></tr>
+<tr><td><code>AttributeError: 'NoneType' object has no attribute 'next'</code></td><td>Following <code>.next</code> from <code>None</code>: the empty list, or walking past the tail</td><td>Check <code>current is not None</code> before using <code>current.next</code></td></tr>
+<tr><td>The rest of the list disappears</td><td>Overwrote a <code>next</code> reference before saving the old value</td><td>Save <code>old = node.next</code> first, then reassign</td></tr>
+<tr><td>An appended value never shows up</td><td><code>tail</code> not updated after deleting the last node</td><td>Update <code>tail</code> in every method that can change the last node</td></tr>
+<tr><td><code>len()</code> is wrong</td><td><code>size</code> not updated on every path, e.g. a failed delete decremented it</td><td>Change <code>size</code> only where a node is actually added or removed</td></tr>
+<tr><td>Program hangs</td><td>A cycle in the list, or traversing a circular list with a <code>None</code> check</td><td>Use Floyd's algorithm to confirm; fix the reference that closes the loop</td></tr>
+</table>
+<div class="tip"><b>Testing checklist:</b> run every method on an empty list, a one-node list, a two-node list, and a longer list, and check the operation at the head, in the middle and at the tail. After each call, check that <code>len()</code>, <code>head</code> and <code>tail</code> are still correct.</div>
+
+<h2>15. Summary</h2>
+<ul>
+<li>A linked list trades O(1) indexing for O(1) insertion and deletion at positions you already hold.</li>
+<li>Keep <code>head</code>, <code>tail</code> and <code>size</code> in a class and treat them as invariants that every method maintains.</li>
+<li>Most bugs come from the empty list, the head and the tail; dummy nodes remove many of these special cases.</li>
+<li>Doubly linked lists allow O(1) deletion of a node you hold and backward traversal, at the cost of memory.</li>
+<li>The two-pointer technique finds the middle, detects cycles and finds the k-th node from the end in one pass.</li>
+<li>In everyday Python, prefer the built-in <code>list</code> or <code>collections.deque</code>; linked lists matter as the foundation of stacks, queues, hash tables and graphs.</li>
+</ul>
+
+<h2>16. Practice questions (not assessed)</h2>
+<ol>
+<li>Draw the list after each line: <code>lst = LinkedList([1, 2])</code>, <code>lst.push_front(0)</code>, <code>lst.append(3)</code>, <code>lst.pop_front()</code>.</li>
+<li>Write <code>count(self, value)</code>, returning how many nodes hold <code>value</code>. What is its time complexity?</li>
+<li>Explain why deleting the last node of a singly linked list is O(n) even when you keep a tail reference.</li>
+<li>Rewrite <code>push_front</code> and <code>pop_front</code> for a list that uses a dummy node. Which special cases disappear?</li>
+<li>Give an input for which <code>has_cycle</code> returns <code>True</code>, and trace <code>slow</code> and <code>fast</code> until they meet.</li>
+<li>When would you choose a Python list over a linked list for a list of 1,000,000 student IDs that is mostly read by index?</li>
+</ol>
+<div class="box"><b>Next:</b> Lab Worksheet 3 (released today) practises traversal, insertion and deletion. Lecture 6 builds stacks and queues on linked lists. Reading: course notes chapter 5, sections 5.1–5.6.</div>
+</body></html>

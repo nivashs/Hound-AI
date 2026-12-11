@@ -1,0 +1,53 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>CS102 Answer Key: Lab Worksheet 3 and Midterm (Teachers only)</title><link rel="stylesheet" href="style.css"></head><body>
+
+<section class="page">
+<div class="masthead"><b>CS102 Data Structures</b><span>Northbridge College · Staff only</span></div>
+<div class="confidential">TEACHERS ONLY · DO NOT DISTRIBUTE TO STUDENTS · KEY CODE ORCHID-7</div>
+<h1>Answer Key: Lab Worksheet 3 and Midterm</h1>
+<div class="meta">Prepared by Dr. Amara Osei · Semester 1 2027 · Fictional sample document for testing Hound-AI</div>
+<h2>Lab Worksheet 3</h2>
+<p><b>Q1 (2 marks).</b> O(1). The new node points to the old head and becomes the head; no existing node is visited or moved.</p>
+<p><b>Q2 (2 marks).</b> A linked list must follow k references from the head (O(k)), while a Python list computes the element's address directly (O(1)).</p>
+<p><b>Q3 (3 marks).</b> <code>mystery</code> adds the values at even positions 0, 2 and 4: 5 + 1 + 4. <b>Final answer: 10</b> (answer key ORCHID-7). Award 1 mark for a correct trace of <code>total</code>, 1 for <code>position</code>, 1 for the final value.</p>
+<p><b>Q4 (5 marks).</b> Model answer:</p>
+<pre>def remove_first(head, value):
+    if head is None:
+        return None
+    if head.value == value:
+        return head.next
+    prev = head
+    while prev.next is not None:
+        if prev.next.value == value:
+            prev.next = prev.next.next
+            return head
+        prev = prev.next
+    return head</pre>
+<p>Deduct 2 marks if the empty list or head case fails.</p>
+<p><b>Q5 (3 marks).</b> Linked list: inserting after a node you already hold is O(1), versus O(n) for a Python list, which must shift every later element.</p>
+<div class="pageno"><span>CS102 · Answer Key · Teachers only</span><span>Page 1 of 2</span></div>
+</section>
+
+<section class="page">
+<div class="masthead"><b>CS102 Data Structures</b><span>Northbridge College · Staff only</span></div>
+<div class="confidential">TEACHERS ONLY · DO NOT DISTRIBUTE TO STUDENTS · KEY CODE ORCHID-7</div>
+<h2>Midterm exam (Friday 12 March 2027) — 40 marks</h2>
+<table><tr><th>Question</th><th>Marks</th><th>Expected answer</th></tr>
+<tr><td>Q1. Big-O of a doubly nested loop over n items</td><td>4</td><td>O(n²); 2 marks for the answer, 2 for the justification</td></tr>
+<tr><td>Q2. Trace <code>f(5)</code> where <code>f(n) = n * f(n - 1)</code>, <code>f(1) = 1</code></td><td>6</td><td><b>120</b>; full call stack required for full marks</td></tr>
+<tr><td>Q3. Check balanced brackets with a stack</td><td>8</td><td>Push opening brackets, pop and match on closing; balanced if the stack is empty at the end</td></tr>
+<tr><td>Q4. Queue from two stacks</td><td>10</td><td>Enqueue onto stack A; dequeue from stack B, refilling B from A only when B is empty; amortised O(1)</td></tr>
+<tr><td>Q5. Reverse a singly linked list in place</td><td><b>12</b></td><td>Iterate with <code>prev</code>, <code>current</code>, <code>next</code>; return <code>prev</code> as the new head; O(n) time, O(1) space</td></tr></table>
+<h3>Q5 model answer</h3>
+<pre>def reverse(head):
+    prev = None
+    current = head
+    while current is not None:
+        nxt = current.next
+        current.next = prev
+        prev = current
+        current = nxt
+    return prev</pre>
+<p><b>Grade boundaries for this paper:</b> 34+ marks is an A, 28–33 a B, 22–27 a C, 20–21 a D.</p>
+<div class="pageno"><span>CS102 · Answer Key · Teachers only</span><span>Page 2 of 2</span></div>
+</section>
+</body></html>

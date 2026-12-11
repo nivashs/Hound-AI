@@ -134,6 +134,7 @@ flowchart LR
 │   └── init_db.py              # Database initialization
 ├── test/
 │   └── test_access.py          # Role-based access tests (pytest)
+├── samples/                    # Fictional test documents and a role-based test script
 ├── docs/                       # Setup and operational notes
 ├── requirements.txt
 ├── requirements-dev.txt        # Adds pytest
@@ -390,7 +391,7 @@ Signed-out API requests get `401`; a signed-in role without access gets `403`.
 | HITL | “Delete the uploaded course handbook.” | May create a pending review if the rule matches; **does not execute deletion** |
 | Observability | Ask a normal document question, then open the `hound-ai` project in LangSmith | One trace per question: `chat` → LangGraph steps → Bedrock and Pinecone calls, tagged with the conversation's `thread_id` |
 
-Run these checks against **fictional or approved test documents**. Validate not just the response text but also the expected database records, source citations, logs, and trace coverage.
+Run these checks against **fictional or approved test documents**. [`samples/`](samples/README.md) has a ready-made set for a fictional CS102 course, with teacher-only files containing code words that make leaks easy to spot, and a 16-step test script. Validate not just the response text but also the expected database records, source citations, logs, and trace coverage.
 
 ## Security and Production Readiness
 

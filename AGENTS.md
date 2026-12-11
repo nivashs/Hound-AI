@@ -44,6 +44,7 @@ infra/schema.sql    Tables: documents, chat_messages, approvals, feedback, audit
 scripts/init_db.py  Applies infra/schema.sql and seeds the demo accounts from DEMO_PASSWORD (safe to rerun)
 test/test_access.py Automated access tests (pytest; Pinecone, Bedrock and Postgres stubbed)
 test.py, test/bedrock_test.py  Manual smoke scripts that call real AWS (not collected by pytest)
+samples/            Fictional CS102 test documents (everyone / teachers-only / edge-cases) and a test script; rebuilt by samples/build_samples.py
 docs/               Setup guides, architecture diagram, project PDF
 .github/workflows/cicd.yaml  CI/CD pipeline
 ```

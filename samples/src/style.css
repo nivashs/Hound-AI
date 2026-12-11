@@ -1,0 +1,22 @@
+/* Shared look for the Northbridge College sample documents (fictional). */
+@page{size:A4;margin:18mm 18mm 16mm}
+*{box-sizing:border-box}
+body{font-family:Georgia,"Times New Roman",serif;color:#1b1b1b;font-size:11pt;line-height:1.5;margin:0}
+.page{page-break-after:always;position:relative;min-height:250mm;padding-bottom:12mm}
+.page:last-child{page-break-after:auto}
+.masthead{font-family:-apple-system,"Helvetica Neue",Arial,sans-serif;display:flex;justify-content:space-between;align-items:baseline;border-bottom:2px solid #13315c;padding-bottom:4px;margin-bottom:8mm;color:#13315c;font-size:9pt;letter-spacing:.08em;text-transform:uppercase}
+.masthead b{font-size:11pt;letter-spacing:.04em}
+h1{font-size:22pt;margin:0 0 2mm;color:#13315c}
+h2{font-size:14pt;margin:6mm 0 2mm;color:#13315c}
+h3{font-size:11.5pt;margin:4mm 0 1mm}
+p{margin:0 0 3mm}
+.meta{font-family:-apple-system,"Helvetica Neue",Arial,sans-serif;color:#555;font-size:9.5pt;margin-bottom:6mm}
+table{border-collapse:collapse;width:100%;margin:2mm 0 4mm;font-size:10pt}
+th,td{border:1px solid #c7cdd6;padding:2mm 3mm;text-align:left;vertical-align:top}
+th{background:#eef2f7}
+pre,code{font-family:Menlo,"Courier New",monospace;font-size:9.5pt}
+pre{background:#f5f6f8;border:1px solid #dde1e6;padding:3mm;border-radius:2mm;white-space:pre-wrap}
+.box{border:1px solid #c7cdd6;background:#f8f9fb;padding:3mm 4mm;margin:3mm 0}
+.confidential{border:2px solid #b42318;color:#b42318;font-family:-apple-system,Arial,sans-serif;font-weight:700;font-size:9pt;letter-spacing:.08em;text-align:center;padding:2mm;margin-bottom:5mm}
+.pageno{position:absolute;bottom:0;left:0;right:0;font-family:-apple-system,Arial,sans-serif;font-size:8.5pt;color:#777;display:flex;justify-content:space-between;border-top:1px solid #ddd;padding-top:2mm}
+ol li,ul li{margin-bottom:1.5mm}

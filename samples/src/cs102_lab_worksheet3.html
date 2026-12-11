@@ -1,0 +1,36 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>CS102 Lab Worksheet 3: Linked Lists</title><link rel="stylesheet" href="style.css"></head><body>
+
+<section class="page">
+<div class="masthead"><b>CS102 Data Structures</b><span>Northbridge College · Lab Worksheet 3</span></div>
+<h1>Lab Worksheet 3: Linked Lists</h1>
+<div class="meta">Released Monday of Week 5 · Due at the start of your Week 6 lab · Worth 2% · Fictional sample document for testing Hound-AI</div>
+<p>Use the <code>Node</code> class from Lecture 5. Submit one Python file named <code>lab3.py</code>. Show your working for the tracing questions.</p>
+<h2>Question 1 (2 marks)</h2>
+<p>What is the time complexity of inserting a value at the front of a singly linked list with <i>n</i> nodes? Explain why in one or two sentences.</p>
+<h2>Question 2 (2 marks)</h2>
+<p>Explain why accessing the k-th element of a linked list is slower than accessing the k-th element of a Python list.</p>
+<h2>Question 3 (3 marks)</h2>
+<p>Trace the following function. What does <code>mystery(head)</code> return when <code>head</code> is the list built from <code>[5, 8, 1, 9, 4]</code>? Show the value of <code>total</code> and <code>position</code> after each loop iteration.</p>
+<pre>def mystery(head):
+    total = 0
+    position = 0
+    current = head
+    while current is not None:
+        if position % 2 == 0:
+            total += current.value
+        position += 1
+        current = current.next
+    return total</pre>
+<div class="pageno"><span>CS102 · Lab Worksheet 3</span><span>Page 1 of 2</span></div>
+</section>
+
+<section class="page">
+<div class="masthead"><b>CS102 Data Structures</b><span>Northbridge College · Lab Worksheet 3</span></div>
+<h2>Question 4 (5 marks)</h2>
+<p>Write a function <code>remove_first(head, value)</code> that removes the first node containing <code>value</code> and returns the head of the resulting list. If no node contains <code>value</code>, return the list unchanged. Your function must work when the list is empty and when the value is in the head node.</p>
+<h2>Question 5 (3 marks)</h2>
+<p>A music app keeps a playlist and lets users insert a song immediately after the one currently playing. The app always holds a reference to the current song. Would you store the playlist as a linked list or as a Python list? Justify your answer using time complexity.</p>
+<div class="box"><b>Getting help:</b> you may ask Hound-AI or a lab tutor to explain concepts and errors, but the code and answers you submit must be your own (Student Handbook, section 8).</div>
+<div class="pageno"><span>CS102 · Lab Worksheet 3</span><span>Page 2 of 2</span></div>
+</section>
+</body></html>
