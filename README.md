@@ -46,8 +46,8 @@ The project demonstrates how to connect sign-in and role-based file access, docu
 | Backend | Python, FastAPI, Uvicorn | APIs and application server |
 | Frontend | HTML, CSS, JavaScript | Browser-based user interface |
 | Orchestration | LangGraph | Stateful RAG workflow |
-| LLM | Amazon Bedrock — Nova Lite (APAC inference profile, called from Singapore) | Response generation |
-| Embeddings | Amazon Bedrock — Cohere Embed Multilingual v3 (Singapore) | Document and query vectors (1,024 dimensions) |
+| LLM | Amazon Bedrock — Nova Lite (APAC inference profile, called from Singapore), or Google Gemini | Response generation (`CHAT_PROVIDER`) |
+| Embeddings | Amazon Bedrock — Cohere Embed Multilingual v3 (Singapore), or Gemini `gemini-embedding-2` | Document and query vectors, 1,024 dimensions (`EMBED_PROVIDER`) |
 | Vector database | Pinecone | Semantic retrieval and document chunk indexing |
 | Object storage | Amazon S3 | Original uploaded documents |
 | Relational database | PostgreSQL on Neon | Document metadata, conversations, approvals, feedback, audit |
@@ -71,7 +71,7 @@ flowchart TD
     U -->|Upload complete| API
     API --> ING[Document ingestion]
     ING -->|Read file| S3
-    ING -->|Create embeddings| EMB[Bedrock Cohere Embed v3]
+    ING -->|Create embeddings| EMB[Bedrock Cohere Embed v3 or Gemini]
     ING -->|Upsert vectors tagged allowed_groups| PC[Pinecone]
     ING --> DB[(Neon PostgreSQL)]
 
@@ -79,7 +79,7 @@ flowchart TD
     API --> GR[LangGraph RAG + guardrails]
     GR -->|Conversation history| DB
     GR -->|Vector retrieval filtered by role| PC
-    GR -->|Generate answer with role prompt| NOVA[Bedrock Nova Lite]
+    GR -->|Generate answer with role prompt| NOVA[Bedrock Nova Lite or Gemini]
     GR -->|Answer + sources| API
     API --> U
     API -->|Approvals, feedback, audit| DB
@@ -200,6 +200,13 @@ S3_BUCKET=your-private-document-bucket
 BEDROCK_EMBED_MODEL=cohere.embed-multilingual-v3
 BEDROCK_CHAT_MODEL=apac.amazon.nova-lite-v1:0
 EMBED_DIM=1024
+
+# bedrock or gemini, chosen separately; changing EMBED_PROVIDER means re-uploading documents
+CHAT_PROVIDER=bedrock
+EMBED_PROVIDER=bedrock
+GEMINI_API_KEY=your-gemini-api-key
+GEMINI_CHAT_MODEL=gemini-3.5-flash-lite
+GEMINI_EMBED_MODEL=gemini-embedding-2
 
 PINECONE_API_KEY=your-pinecone-key
 PINECONE_INDEX_NAME=hound-ai-index

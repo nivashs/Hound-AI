@@ -1,10 +1,11 @@
-"""Role-based access tests. No cloud calls: Pinecone, Bedrock and Postgres are stubbed.
+"""Role-based access tests. No cloud calls: Pinecone, Bedrock, Gemini and Postgres are stubbed.
 
 The fake Pinecone index applies the real metadata filter that app.vector.search sends,
 so these tests prove that a student's search can never return a teacher-only chunk.
 """
 import os
-os.environ.update(SESSION_SECRET='test-session-secret', LANGSMITH_TRACING='false', TENANT_ID='college')
+os.environ.update(SESSION_SECRET='test-session-secret', LANGSMITH_TRACING='false', TENANT_ID='college',
+                  CHAT_PROVIDER='bedrock', EMBED_PROVIDER='bedrock', GEMINI_API_KEY='')  # ignore the local .env
 
 import json
 from types import SimpleNamespace
@@ -12,6 +13,8 @@ import pytest
 from fastapi.testclient import TestClient
 import app.auth as auth
 import app.aws as aws
+import app.gemini as gemini
+import app.llm as llm
 import app.memory as memory
 import app.vector as vector
 from app.auth import AUDIENCES, Principal, hash_password
@@ -199,3 +202,50 @@ def test_cohere_embeds_questions_and_documents_differently(cloud, monkeypatch):
     assert cloud.bedrock.embed_body['input_type'] == 'search_query'
     aws.embed('A linked list stores nodes that point to the next node.')
     assert cloud.bedrock.embed_body['input_type'] == 'search_document'
+
+
+# --- Switching providers: Gemini follows the same rules ---------------------------------
+class FakeGemini:
+    def __init__(self):
+        self.models = self
+
+    def embed_content(self, model, contents, config):
+        self.task_type = config.task_type
+        return SimpleNamespace(embeddings=[SimpleNamespace(values=[0.1] * config.output_dimensionality)])
+
+    def generate_content(self, model, contents, config):
+        self.system = config.system_instruction
+        return SimpleNamespace(text='Answer [1].', usage_metadata=SimpleNamespace(prompt_token_count=1, candidates_token_count=1))
+
+
+@pytest.fixture
+def on_gemini(cloud, monkeypatch):
+    fake = FakeGemini()
+    monkeypatch.setattr(gemini, 'client', lambda: fake)
+    monkeypatch.setattr(aws, 'client', lambda service: pytest.fail('Bedrock must not be called'))
+    monkeypatch.setattr(settings(), 'chat_provider', 'gemini')
+    monkeypatch.setattr(settings(), 'embed_provider', 'gemini')
+    return SimpleNamespace(index=cloud.index, gemini=fake)
+
+
+def test_gemini_keeps_role_filter_and_its_own_namespace(on_gemini):
+    out = chat(person('student'), 'What are the answers to the midterm?')
+    assert [s['title'] for s in out['sources']] == ['Lecture 5 notes']
+    assert on_gemini.index.filter['$or'][0] == {'allowed_groups': {'$in': ['student']}}
+    assert on_gemini.index.namespace == 'tenant-college-gemini'
+    assert 'tutor' in on_gemini.gemini.system
+
+
+def test_gemini_embeds_questions_and_documents_differently(on_gemini):
+    assert len(llm.embed('What is a linked list?', 'query')) == 1024
+    assert on_gemini.gemini.task_type == 'RETRIEVAL_QUERY'
+    llm.embed('A linked list stores nodes that point to the next node.')
+    assert on_gemini.gemini.task_type == 'RETRIEVAL_DOCUMENT'
+
+
+def test_chat_and_embeddings_switch_independently(cloud, monkeypatch):
+    fake = FakeGemini()
+    monkeypatch.setattr(gemini, 'client', lambda: fake)
+    monkeypatch.setattr(settings(), 'chat_provider', 'gemini')  # embeddings stay on Bedrock
+    chat(person('teacher'), 'Explain the second law')
+    assert cloud.index.namespace == 'tenant-college' and 'Answer directly' in fake.system

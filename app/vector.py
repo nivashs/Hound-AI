@@ -49,7 +49,10 @@ def index():
     return pc.Index(name)
 
 def namespace(tenant):
-    return 'tenant-' + tenant
+    # Vectors from different embedding models can't be compared, so each embedding provider
+    # keeps its own namespace (Bedrock keeps the original name).
+    provider = settings().embed_provider
+    return f'tenant-{tenant}' if provider == 'bedrock' else f'tenant-{tenant}-{provider}'
 
 @trace("pinecone_upsert",run_type="tool",process_inputs=lambda i:{"tenant":i["tenant"],"records":len(i["records"])})
 def upsert(tenant, records):

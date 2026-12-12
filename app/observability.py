@@ -45,18 +45,14 @@ def conversation(thread_id, tenant, role=None):
     return tracing_context(metadata={"thread_id": str(thread_id), "tenant": tenant, "role": role})
 
 
-def record_llm(model, usage=None):
-    """Add model name and token usage to the current LLM run, if one is active."""
+def record_llm(model, input_tokens=0, output_tokens=0, provider="amazon_bedrock"):
+    """Add provider, model name and token usage to the current LLM run, if one is active."""
     run = get_current_run_tree()
     if run is None:
         return
-    run.add_metadata({"ls_provider": "amazon_bedrock", "ls_model_name": model})
-    if usage:
-        run.set(usage_metadata={
-            "input_tokens": usage.get("inputTokens", 0),
-            "output_tokens": usage.get("outputTokens", 0),
-            "total_tokens": usage.get("totalTokens", 0),
-        })
+    run.add_metadata({"ls_provider": provider, "ls_model_name": model})
+    run.set(usage_metadata={"input_tokens": input_tokens, "output_tokens": output_tokens,
+                            "total_tokens": input_tokens + output_tokens})
 
 
 def flush():

@@ -171,6 +171,11 @@ jobs:
           BEDROCK_CHAT_MODEL: ${{ secrets.BEDROCK_CHAT_MODEL }}
           EMBED_DIM: ${{ secrets.EMBED_DIM }}
 
+          # Model providers: bedrock or gemini, set in the repository's Actions variables
+          CHAT_PROVIDER: ${{ vars.CHAT_PROVIDER || 'bedrock' }}
+          EMBED_PROVIDER: ${{ vars.EMBED_PROVIDER || 'bedrock' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+
           PINECONE_API_KEY: ${{ secrets.PINECONE_API_KEY }}
           PINECONE_INDEX_NAME: ${{ secrets.PINECONE_INDEX_NAME }}
           PINECONE_CLOUD: ${{ secrets.PINECONE_CLOUD }}
@@ -208,6 +213,10 @@ jobs:
             HITL_ENABLED
             MEMORY_TURNS
           )
+          # The Gemini key is only needed when Gemini answers or embeds.
+          if [ "$CHAT_PROVIDER" = gemini ] || [ "$EMBED_PROVIDER" = gemini ]; then
+            REQUIRED+=(GEMINI_API_KEY)
+          fi
 
           for name in "${REQUIRED[@]}"; do
             if [ -z "${!name:-}" ]; then
@@ -245,6 +254,14 @@ jobs:
           BEDROCK_EMBED_MODEL: ${{ secrets.BEDROCK_EMBED_MODEL }}
           BEDROCK_CHAT_MODEL: ${{ secrets.BEDROCK_CHAT_MODEL }}
           EMBED_DIM: ${{ secrets.EMBED_DIM }}
+
+          # Model providers (bedrock or gemini) and Gemini settings
+          CHAT_PROVIDER: ${{ vars.CHAT_PROVIDER || 'bedrock' }}
+          EMBED_PROVIDER: ${{ vars.EMBED_PROVIDER || 'bedrock' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_CHAT_MODEL: ${{ vars.GEMINI_CHAT_MODEL || 'gemini-3.5-flash-lite' }}
+          GEMINI_EMBED_MODEL: ${{ vars.GEMINI_EMBED_MODEL || 'gemini-embedding-2' }}
+          GEMINI_THINKING_LEVEL: ${{ vars.GEMINI_THINKING_LEVEL || 'low' }}
 
           # Pinecone
           PINECONE_API_KEY: ${{ secrets.PINECONE_API_KEY }}
@@ -286,6 +303,12 @@ jobs:
             -e BEDROCK_EMBED_MODEL \
             -e BEDROCK_CHAT_MODEL \
             -e EMBED_DIM \
+            -e CHAT_PROVIDER \
+            -e EMBED_PROVIDER \
+            -e GEMINI_API_KEY \
+            -e GEMINI_CHAT_MODEL \
+            -e GEMINI_EMBED_MODEL \
+            -e GEMINI_THINKING_LEVEL \
             -e PINECONE_API_KEY \
             -e PINECONE_INDEX_NAME \
             -e PINECONE_CLOUD \
