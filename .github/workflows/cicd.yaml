@@ -57,6 +57,9 @@ jobs:
     needs: integration
     runs-on: ubuntu-latest
     environment: production
+    permissions:
+      contents: read
+      id-token: write  # lets GitHub exchange its OIDC token for the deploy role; no stored AWS keys
 
     steps:
       - name: Checkout Code
@@ -65,9 +68,8 @@ jobs:
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ secrets.AWS_REGION }}
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'ap-southeast-1' }}
 
       - name: Login to Amazon ECR
         id: login-ecr
@@ -76,7 +78,7 @@ jobs:
       - name: Build and Push Docker Image
         env:
           ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
-          ECR_REPOSITORY: ${{ secrets.ECR_REPOSITORY_NAME }}
+          ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY_NAME || 'hound-ai' }}
           IMAGE_TAG: ${{ github.sha }}
         run: |
           set -euo pipefail
@@ -104,19 +106,16 @@ jobs:
 
     runs-on: [self-hosted, linux, x64, hound-ai-ec2]
     environment: production
+    env:
+      # The EC2 instance role supplies AWS credentials to this job and to the container.
+      AWS_REGION: ${{ vars.AWS_REGION || 'ap-southeast-1' }}
+      AWS_DEFAULT_REGION: ${{ vars.AWS_REGION || 'ap-southeast-1' }}
 
     steps:
 
       # ----------------------------------------
-      # AWS AUTHENTICATION
+      # AWS AUTHENTICATION (EC2 INSTANCE ROLE)
       # ----------------------------------------
-
-      - name: Configure AWS Credentials
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ secrets.AWS_REGION }}
 
       - name: Login to Amazon ECR
         uses: aws-actions/amazon-ecr-login@v2
@@ -128,8 +127,7 @@ jobs:
       - name: Construct ECR Image URI
         id: image
         env:
-          AWS_REGION: ${{ secrets.AWS_REGION }}
-          ECR_REPOSITORY: ${{ secrets.ECR_REPOSITORY_NAME }}
+          ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY_NAME || 'hound-ai' }}
           IMAGE_TAG: ${{ github.sha }}
         run: |
           set -euo pipefail
@@ -162,9 +160,6 @@ jobs:
 
       - name: Validate Application Secrets
         env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          AWS_REGION: ${{ secrets.AWS_REGION }}
           S3_BUCKET: ${{ secrets.S3_BUCKET }}
 
           BEDROCK_EMBED_MODEL: ${{ secrets.BEDROCK_EMBED_MODEL }}
@@ -195,9 +190,6 @@ jobs:
           set -euo pipefail
 
           REQUIRED=(
-            AWS_ACCESS_KEY_ID
-            AWS_SECRET_ACCESS_KEY
-            AWS_REGION
             S3_BUCKET
             BEDROCK_EMBED_MODEL
             BEDROCK_CHAT_MODEL
@@ -243,11 +235,7 @@ jobs:
         env:
           IMAGE: ${{ steps.image.outputs.image }}
 
-          # AWS
-          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          AWS_REGION: ${{ secrets.AWS_REGION }}
-          AWS_DEFAULT_REGION: ${{ secrets.AWS_REGION }}
+          # AWS: no keys; the container gets the EC2 instance role's credentials
           S3_BUCKET: ${{ secrets.S3_BUCKET }}
 
           # Bedrock
@@ -295,8 +283,6 @@ jobs:
           docker run -d \
             --name hound-ai \
             --restart unless-stopped \
-            -e AWS_ACCESS_KEY_ID \
-            -e AWS_SECRET_ACCESS_KEY \
             -e AWS_REGION \
             -e AWS_DEFAULT_REGION \
             -e S3_BUCKET \

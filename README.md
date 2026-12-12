@@ -303,54 +303,39 @@ This repository's intended deployment pattern uses **GitHub Actions + Amazon ECR
 
 ### AWS resources
 
-1. **ECR:** Create a private repository named `hound-ai` (or choose your own name).
-2. **EC2:** Launch a Linux instance with Docker, AWS CLI, and a GitHub Actions self-hosted runner. Restrict network access and protect the runner.
-3. **EC2 IAM role:** Grant the permissions required to pull ECR images and invoke the application services (Bedrock and the specific S3 bucket). Avoid permanent access keys on the instance.
-4. **GitHub IAM role:** Configure GitHub Actions OIDC for temporary credentials, with permissions to push to the target ECR repository and a trust policy restricted to your repository/branch.
-5. **Runtime configuration:** Store the application environment securely on EC2 (for a basic demo, `/opt/hound-ai/.env` with restrictive permissions; prefer a managed secret store in production).
+The deployment runs in Singapore (`ap-southeast-1`) and uses **no stored AWS access keys**:
+
+1. **ECR:** private repository `hound-ai`, scan on push, immutable tags, and a lifecycle rule that keeps only the last 5 images.
+2. **GitHub deploy role** (`hound-ai-github-deploy`): GitHub Actions assumes it through OIDC. Its trust policy accepts only `repo:<owner>/Hound-AI:environment:production`, and it may only push to the `hound-ai` repository.
+3. **EC2 role** (`hound-ai-ec2`, attached as the instance profile): pulls the image, reads and writes S3 under `tenants/`, calls the configured Bedrock models, and lets Systems Manager manage the server. The container gets these credentials from the instance metadata service (IMDSv2, hop limit 2).
+4. **EC2 server:** `t3.small`, Amazon Linux 2023, 20 GB encrypted gp3 disk, Docker, 1 GB swap, an Elastic IP, and a security group that opens only port 8000. There is no SSH; use Systems Manager Session Manager.
+5. **Self-hosted runner:** installed as the `runner` user (in the `docker` group) with the label `hound-ai-ec2`, running as a service.
+6. **S3 CORS:** add `http://<elastic-ip>:8000` to the bucket's allowed origins so browsers can upload.
+
+Because the repository is public, require approval for workflows from all outside contributors (`Settings → Actions → General`), and restrict the `production` environment to the `production` branch, so a fork's pull request cannot run code on the server.
 
 ### GitHub Actions configuration
 
-Add the following repository **Variables** under `Settings → Secrets and variables → Actions → Variables`:
+Repository **variables** (`Settings → Secrets and variables → Actions → Variables`):
 
-| Name | Example |
+| Name | Value |
 | --- | --- |
+| `AWS_DEPLOY_ROLE_ARN` | ARN of `hound-ai-github-deploy` |
 | `AWS_REGION` | `ap-southeast-1` |
-| `ECR_REPOSITORY_NAME` | `hound-ai` |
+| `ECR_REPOSITORY_NAME` | `hound-ai` (the name, not the full URI) |
+| `CHAT_PROVIDER`, `EMBED_PROVIDER` | `bedrock` or `gemini` |
+| `GEMINI_CHAT_MODEL`, `GEMINI_EMBED_MODEL`, `GEMINI_THINKING_LEVEL` | optional; defaults `gemini-3.5-flash-lite`, `gemini-embedding-2`, `low` |
 
-Add this repository **Secret**:
+**Secrets** in the `production` environment: `S3_BUCKET`, `BEDROCK_EMBED_MODEL`, `BEDROCK_CHAT_MODEL`, `EMBED_DIM`, `PINECONE_API_KEY`, `PINECONE_INDEX_NAME`, `PINECONE_CLOUD`, `PINECONE_REGION`, `PINECONE_READY_TIMEOUT`, `DATABASE_URL`, `LANGSMITH_API_KEY`, `SESSION_SECRET` (use a new value for production), `HITL_ENABLED`, `MEMORY_TURNS`, and `GEMINI_API_KEY` when a provider is `gemini`.
 
-| Name | Purpose |
-| --- | --- |
-| `AWS_ROLE_ARN` | ARN of the AWS IAM role assumed by GitHub Actions using OIDC |
+The workflow (`.github/workflows/cicd.yaml`):
 
-**Important:** `ECR_REPOSITORY_NAME` is just the name, **not** the full ECR URI. The ECR login action provides the registry URL.
+1. Runs on a push to `production` (README-only changes are ignored) or a manual dispatch.
+2. Checks syntax and runs `pytest`.
+3. Assumes the deploy role through OIDC, builds the image, tags it with the commit SHA and pushes it to ECR.
+4. On the `hound-ai-ec2` runner, logs in to ECR with the instance role, validates the secrets, replaces the `hound-ai` container and checks `/health/live`.
 
-The deployment workflow should:
-
-1. Trigger on a push to `production` (optionally ignore README-only changes).
-2. Run genuine linting and tests as they are added. A Python syntax check is not a substitute for tests.
-3. Authenticate to AWS using OIDC.
-4. Build the Docker image and tag it with `${{ github.sha }}`.
-5. Push the image to ECR.
-6. Run the deployment job on the trusted EC2 runner (`runs-on: [self-hosted, linux, x64, hound-ai-ec2]`, if that label is registered).
-7. Pull the exact image, replace the container, and verify application health.
-
-Example deployment commands executed **on the EC2 runner**:
-
-```bash
-# IMAGE is the full image URI produced by the build job.
-docker pull "$IMAGE"
-docker rm -f hound-ai || true
-docker run -d \
-  --name hound-ai \
-  --restart unless-stopped \
-  --env-file /opt/hound-ai/.env \
-  -p 8000:8000 \
-  "$IMAGE"
-```
-
-> **Deployment caution:** This simple stop-and-replace strategy introduces downtime and does not provide automatic rollback. A successful `docker run` is not proof that the application is healthy; use the readiness endpoint and monitor logs. Avoid running untrusted pull-request code on the self-hosted runner.
+> **Deployment caution:** the stop-and-replace strategy has a short downtime and no automatic rollback. The app is served over plain HTTP on port 8000; put HTTPS in front (and set `COOKIE_SECURE=true`) before real users sign in.
 
 ### Verify the deployment
 
