@@ -3,7 +3,8 @@ import logging
 from pathlib import Path
 from docx import Document
 from pypdf import PdfReader
-from app.aws import client, embed
+from app.aws import client
+from app.llm import embed
 from app.vector import upsert
 from app.config import settings
 from app.db import connection, audit
@@ -15,13 +16,31 @@ logging.basicConfig(level=logging.INFO,format='%(asctime)s %(levelname)s %(messa
 log=logging.getLogger('hound.worker')
 
 
+class IngestError(ValueError):
+    """A problem with the uploaded file itself; its message is safe to show the uploader."""
+
+
+def docx_text(doc):
+    # Paragraphs and tables in document order; each table row becomes one 'cell | cell' line.
+    lines=[]
+    for block in doc.iter_inner_content():
+        if hasattr(block,'rows'):
+            for row in block.rows:
+                cells=[]
+                for c in row.cells:  # merged cells repeat, so skip a cell equal to the one before
+                    if not cells or c.text.strip()!=cells[-1]: cells.append(c.text.strip())
+                lines.append(' | '.join(cells))
+        else: lines.append(block.text)
+    return '\n'.join(lines)
+
+
 def parse(blob:bytes, suffix:str):
     if suffix=='.pdf':
         reader=PdfReader(io.BytesIO(blob))
         return [(i+1,page.extract_text() or '') for i,page in enumerate(reader.pages)]
     if suffix=='.docx':
         doc=Document(io.BytesIO(blob))
-        return [(1,'\n'.join(p.text for p in doc.paragraphs))]
+        return [(1,docx_text(doc))]
     return [(1,blob.decode('utf-8'))]
 
 
@@ -37,7 +56,7 @@ def chunks(text, size=1200, overlap=180):
 
 
 
-@trace("process_s3_key")
+@trace("ingest_document")
 def process_s3_key(key):
     s=settings()
     with connection() as conn:
@@ -47,13 +66,14 @@ def process_s3_key(key):
         conn.execute("UPDATE documents SET status='processing' WHERE id=%s",(doc['id'],))
     try:
         obj=client('s3').get_object(Bucket=s.s3_bucket,Key=key)
-        if obj['ContentLength']>s.max_upload_bytes: raise ValueError('Upload too large')
+        if obj['ContentLength']>s.max_upload_bytes: raise IngestError('The file is larger than the 10 MB limit.')
         blob=obj['Body'].read(s.max_upload_bytes+1)
-        if len(blob)>s.max_upload_bytes: raise ValueError('Upload too large')
-        if Path(key).suffix.lower()=='.pdf' and not blob.startswith(b'%PDF'): raise ValueError('Invalid PDF')
-        pages=parse(blob,Path(key).suffix.lower())
+        if len(blob)>s.max_upload_bytes: raise IngestError('The file is larger than the 10 MB limit.')
+        if Path(key).suffix.lower()=='.pdf' and not blob.startswith(b'%PDF'): raise IngestError('This file is not a valid PDF.')
+        try: pages=parse(blob,Path(key).suffix.lower())
+        except Exception as exc: raise IngestError('The file could not be read; it may be damaged or in an unsupported format.') from exc
         parts=[(page,part) for page,text in pages for part in chunks(text)]
-        if not parts: raise ValueError('No extractable text; scanned PDFs need Textract OCR')
+        if not parts: raise IngestError('No text could be extracted. Scanned or image-only PDFs need OCR first; upload a PDF with selectable text.')
         vectors=[]
         for i,(page,part) in enumerate(parts):
             vectors.append({'id':f'{doc["id"]}:{doc["current_version"]}:{i}',
@@ -66,8 +86,10 @@ def process_s3_key(key):
             conn.execute("UPDATE documents SET status='ready' WHERE id=%s",(doc['id'],))
             audit(conn,doc['owner_sub'],doc['tenant_id'],'ingest_ready',{'document_id':str(doc['id']),'chunks':len(parts)})
         log.info('Ingested document %s chunks=%d',doc['id'],len(parts))
-    except Exception:
+    except Exception as exc:
         log.exception('Ingestion failed for key %s',key)
+        reason=str(exc) if isinstance(exc,IngestError) else 'internal error'
         with connection() as conn:
             conn.execute("UPDATE documents SET status='failed' WHERE id=%s",(doc['id'],))
+            audit(conn,doc['owner_sub'],doc['tenant_id'],'ingest_failed',{'document_id':str(doc['id']),'reason':reason})
         raise

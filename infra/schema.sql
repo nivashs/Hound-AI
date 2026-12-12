@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS approvals (
 );
 CREATE INDEX IF NOT EXISTS approvals_tenant_idx ON approvals(tenant_id,status);
 
--- Persistent short-term conversation memory (Aurora, no local database).
+-- Persistent short-term conversation memory, private to each user.
 CREATE TABLE IF NOT EXISTS chat_messages (
  id bigserial PRIMARY KEY,
  tenant_id text NOT NULL,
@@ -33,3 +33,13 @@ CREATE TABLE IF NOT EXISTS chat_messages (
  created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS chat_messages_session_idx ON chat_messages(tenant_id,conversation_id,id DESC);
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS user_sub text;
+CREATE INDEX IF NOT EXISTS chat_messages_user_idx ON chat_messages(tenant_id,user_sub,conversation_id,id DESC);
+
+-- Demo accounts (admin, teacher, student). Passwords are scrypt hashes, never plain text.
+CREATE TABLE IF NOT EXISTS users (
+ username text PRIMARY KEY, display_name text NOT NULL,
+ role text NOT NULL CHECK(role IN ('admin','teacher','student')),
+ password_hash text NOT NULL, tenant_id text NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT now()
+);

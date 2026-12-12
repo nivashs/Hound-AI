@@ -6,8 +6,8 @@ from app.config import settings
 
 @contextmanager
 def connection():
-    # Render provides a PostgreSQL connection URL. Prefer its external URL
-    # for a FastAPI process running on your computer.
+    # Neon PostgreSQL connection string from the Neon console (includes sslmode=require).
+    # An idle free-tier compute wakes on the first connection, which can take a few seconds.
     url = settings().database_url
     if not url:
         raise RuntimeError("DATABASE_URL is missing from .env")

@@ -1,51 +1,30 @@
+"""Manual smoke test: calls real Bedrock with the models configured in .env.
 
-import os
-import json
-import boto3
-from dotenv import load_dotenv
+Run from the project root: python test/bedrock_test.py
+Not collected by pytest (it costs a fraction of a cent and needs AWS credentials).
+"""
+import sys
+from pathlib import Path
 
-load_dotenv()
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-client = boto3.client(
-    "bedrock-runtime",
-    region_name=os.getenv("AWS_REGION"),
-    aws_access_key_id=os.getenv("AWS_ACCESS_KEY_ID"),
-    aws_secret_access_key=os.getenv("AWS_SECRET_ACCESS_KEY"),
+from app.aws import client, embed
+from app.config import settings
+from app.observability import flush
+
+s = settings()
+print('Region:', s.aws_region)
+
+# Test 1: embeddings (Cohere Embed v3 by default)
+print('Embedding model:', s.bedrock_embed_model)
+print('Embedding dimension:', len(embed('Hello Amazon Bedrock', 'query')))
+
+# Test 2: Nova Lite
+reply = client('bedrock-runtime').converse(
+    modelId=s.bedrock_chat_model,
+    messages=[{'role': 'user', 'content': [{'text': 'Explain RAG in one sentence.'}]}],
+    inferenceConfig={'maxTokens': 200},
 )
-
-# Test 1: Amazon Titan Embeddings
-embedding_response = client.invoke_model(
-    modelId=os.getenv("BEDROCK_EMBED_MODEL"),
-    body=json.dumps({
-        "inputText": "Hello Amazon Bedrock",
-        "dimensions": 1024,
-        "normalize": True
-    }),
-    contentType="application/json",
-    accept="application/json"
-)
-
-embedding_data = json.loads(
-    embedding_response["body"].read()
-)
-
-print("Embedding dimension:", len(embedding_data["embedding"]))
-
-# Test 2: Amazon Nova Lite
-chat_response = client.converse(
-    modelId=os.getenv("BEDROCK_CHAT_MODEL"),
-    messages=[
-        {
-            "role": "user",
-            "content": [
-                {"text": "Explain RAG in one sentence."}
-            ]
-        }
-    ],
-    inferenceConfig={"maxTokens": 200}
-)
-
-print(
-    "Nova Response:",
-    chat_response["output"]["message"]["content"][0]["text"]
-)
+print('Chat model:', s.bedrock_chat_model)
+print('Response:', reply['output']['message']['content'][0]['text'])
+flush()

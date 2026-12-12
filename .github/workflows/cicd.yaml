@@ -40,6 +40,14 @@ jobs:
         run: |
           python -m compileall -q app worker scripts
 
+      - name: Install Dependencies
+        run: |
+          pip install -r requirements-dev.txt
+
+      - name: Run Tests
+        run: |
+          pytest -q
+
   # ==========================================
   # 2. CONTINUOUS DELIVERY - BUILD AND PUSH ECR
   # ==========================================
@@ -49,6 +57,9 @@ jobs:
     needs: integration
     runs-on: ubuntu-latest
     environment: production
+    permissions:
+      contents: read
+      id-token: write  # lets GitHub exchange its OIDC token for the deploy role; no stored AWS keys
 
     steps:
       - name: Checkout Code
@@ -57,9 +68,8 @@ jobs:
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ secrets.AWS_REGION }}
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'ap-southeast-1' }}
 
       - name: Login to Amazon ECR
         id: login-ecr
@@ -68,7 +78,7 @@ jobs:
       - name: Build and Push Docker Image
         env:
           ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
-          ECR_REPOSITORY: ${{ secrets.ECR_REPOSITORY_NAME }}
+          ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY_NAME || 'hound-ai' }}
           IMAGE_TAG: ${{ github.sha }}
         run: |
           set -euo pipefail
@@ -96,19 +106,16 @@ jobs:
 
     runs-on: [self-hosted, linux, x64, hound-ai-ec2]
     environment: production
+    env:
+      # The EC2 instance role supplies AWS credentials to this job and to the container.
+      AWS_REGION: ${{ vars.AWS_REGION || 'ap-southeast-1' }}
+      AWS_DEFAULT_REGION: ${{ vars.AWS_REGION || 'ap-southeast-1' }}
 
     steps:
 
       # ----------------------------------------
-      # AWS AUTHENTICATION
+      # AWS AUTHENTICATION (EC2 INSTANCE ROLE)
       # ----------------------------------------
-
-      - name: Configure AWS Credentials
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ secrets.AWS_REGION }}
 
       - name: Login to Amazon ECR
         uses: aws-actions/amazon-ecr-login@v2
@@ -120,8 +127,7 @@ jobs:
       - name: Construct ECR Image URI
         id: image
         env:
-          AWS_REGION: ${{ secrets.AWS_REGION }}
-          ECR_REPOSITORY: ${{ secrets.ECR_REPOSITORY_NAME }}
+          ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY_NAME || 'hound-ai' }}
           IMAGE_TAG: ${{ github.sha }}
         run: |
           set -euo pipefail
@@ -154,14 +160,16 @@ jobs:
 
       - name: Validate Application Secrets
         env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          AWS_REGION: ${{ secrets.AWS_REGION }}
           S3_BUCKET: ${{ secrets.S3_BUCKET }}
 
           BEDROCK_EMBED_MODEL: ${{ secrets.BEDROCK_EMBED_MODEL }}
           BEDROCK_CHAT_MODEL: ${{ secrets.BEDROCK_CHAT_MODEL }}
           EMBED_DIM: ${{ secrets.EMBED_DIM }}
+
+          # Model providers: bedrock or gemini, set in the repository's Actions variables
+          CHAT_PROVIDER: ${{ vars.CHAT_PROVIDER || 'bedrock' }}
+          EMBED_PROVIDER: ${{ vars.EMBED_PROVIDER || 'bedrock' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
 
           PINECONE_API_KEY: ${{ secrets.PINECONE_API_KEY }}
           PINECONE_INDEX_NAME: ${{ secrets.PINECONE_INDEX_NAME }}
@@ -171,10 +179,9 @@ jobs:
 
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
-          RIUS_API_KEY: ${{ secrets.RIUS_API_KEY }}
-          RIUS_SERVICE_NAME: ${{ secrets.RIUS_SERVICE_NAME }}
-          RIUS_DISABLED: ${{ secrets.RIUS_DISABLED }}
-          RIUS_CAPTURE_CONTENT: ${{ secrets.RIUS_CAPTURE_CONTENT }}
+          LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
+
+          SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
 
           HITL_ENABLED: ${{ secrets.HITL_ENABLED }}
           MEMORY_TURNS: ${{ secrets.MEMORY_TURNS }}
@@ -183,9 +190,6 @@ jobs:
           set -euo pipefail
 
           REQUIRED=(
-            AWS_ACCESS_KEY_ID
-            AWS_SECRET_ACCESS_KEY
-            AWS_REGION
             S3_BUCKET
             BEDROCK_EMBED_MODEL
             BEDROCK_CHAT_MODEL
@@ -196,13 +200,15 @@ jobs:
             PINECONE_REGION
             PINECONE_READY_TIMEOUT
             DATABASE_URL
-            RIUS_API_KEY
-            RIUS_SERVICE_NAME
-            RIUS_DISABLED
-            RIUS_CAPTURE_CONTENT
+            LANGSMITH_API_KEY
+            SESSION_SECRET
             HITL_ENABLED
             MEMORY_TURNS
           )
+          # The Gemini key is only needed when Gemini answers or embeds.
+          if [ "$CHAT_PROVIDER" = gemini ] || [ "$EMBED_PROVIDER" = gemini ]; then
+            REQUIRED+=(GEMINI_API_KEY)
+          fi
 
           for name in "${REQUIRED[@]}"; do
             if [ -z "${!name:-}" ]; then
@@ -229,17 +235,21 @@ jobs:
         env:
           IMAGE: ${{ steps.image.outputs.image }}
 
-          # AWS
-          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          AWS_REGION: ${{ secrets.AWS_REGION }}
-          AWS_DEFAULT_REGION: ${{ secrets.AWS_REGION }}
+          # AWS: no keys; the container gets the EC2 instance role's credentials
           S3_BUCKET: ${{ secrets.S3_BUCKET }}
 
           # Bedrock
           BEDROCK_EMBED_MODEL: ${{ secrets.BEDROCK_EMBED_MODEL }}
           BEDROCK_CHAT_MODEL: ${{ secrets.BEDROCK_CHAT_MODEL }}
           EMBED_DIM: ${{ secrets.EMBED_DIM }}
+
+          # Model providers (bedrock or gemini) and Gemini settings
+          CHAT_PROVIDER: ${{ vars.CHAT_PROVIDER || 'bedrock' }}
+          EMBED_PROVIDER: ${{ vars.EMBED_PROVIDER || 'bedrock' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_CHAT_MODEL: ${{ vars.GEMINI_CHAT_MODEL || 'gemini-3.5-flash-lite' }}
+          GEMINI_EMBED_MODEL: ${{ vars.GEMINI_EMBED_MODEL || 'gemini-embedding-2' }}
+          GEMINI_THINKING_LEVEL: ${{ vars.GEMINI_THINKING_LEVEL || 'low' }}
 
           # Pinecone
           PINECONE_API_KEY: ${{ secrets.PINECONE_API_KEY }}
@@ -251,11 +261,17 @@ jobs:
           # PostgreSQL
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
-          # RIUS Observability
-          RIUS_API_KEY: ${{ secrets.RIUS_API_KEY }}
-          RIUS_SERVICE_NAME: ${{ secrets.RIUS_SERVICE_NAME }}
-          RIUS_DISABLED: ${{ secrets.RIUS_DISABLED }}
-          RIUS_CAPTURE_CONTENT: ${{ secrets.RIUS_CAPTURE_CONTENT }}
+          # LangSmith tracing (only the API key is secret)
+          LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
+          LANGSMITH_TRACING: "true"
+          LANGSMITH_ENDPOINT: https://apac.api.smith.langchain.com
+          LANGSMITH_PROJECT: hound-ai
+
+          # Sign-in (demo accounts are seeded separately with scripts/init_db.py)
+          SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+          TENANT_ID: college
+          COOKIE_SECURE: "false"  # set "true" once the site is served over https
+          DEMO_LOGIN: "false"  # "true" lets anyone sign in as any demo role, including admin, with one click
 
           # Application
           HITL_ENABLED: ${{ secrets.HITL_ENABLED }}
@@ -267,24 +283,32 @@ jobs:
           docker run -d \
             --name hound-ai \
             --restart unless-stopped \
-            -e AWS_ACCESS_KEY_ID \
-            -e AWS_SECRET_ACCESS_KEY \
             -e AWS_REGION \
             -e AWS_DEFAULT_REGION \
             -e S3_BUCKET \
             -e BEDROCK_EMBED_MODEL \
             -e BEDROCK_CHAT_MODEL \
             -e EMBED_DIM \
+            -e CHAT_PROVIDER \
+            -e EMBED_PROVIDER \
+            -e GEMINI_API_KEY \
+            -e GEMINI_CHAT_MODEL \
+            -e GEMINI_EMBED_MODEL \
+            -e GEMINI_THINKING_LEVEL \
             -e PINECONE_API_KEY \
             -e PINECONE_INDEX_NAME \
             -e PINECONE_CLOUD \
             -e PINECONE_REGION \
             -e PINECONE_READY_TIMEOUT \
             -e DATABASE_URL \
-            -e RIUS_API_KEY \
-            -e RIUS_SERVICE_NAME \
-            -e RIUS_DISABLED \
-            -e RIUS_CAPTURE_CONTENT \
+            -e LANGSMITH_API_KEY \
+            -e LANGSMITH_TRACING \
+            -e LANGSMITH_ENDPOINT \
+            -e LANGSMITH_PROJECT \
+            -e SESSION_SECRET \
+            -e TENANT_ID \
+            -e COOKIE_SECURE \
+            -e DEMO_LOGIN \
             -e HITL_ENABLED \
             -e MEMORY_TURNS \
             -p 8000:8000 \
@@ -312,7 +336,7 @@ jobs:
           curl --fail --silent --show-error \
             --retry 5 \
             --retry-delay 3 \
-            http://127.0.0.1:8000/ \
+            http://127.0.0.1:8000/health/live \
             > /dev/null
 
           echo "Hound-AI deployed successfully"

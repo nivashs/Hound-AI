@@ -1,0 +1,37 @@
+from functools import lru_cache
+from google import genai
+from google.genai import types
+from app.config import settings
+from app.observability import trace, record_llm
+
+
+@lru_cache
+def client():
+    key = settings().gemini_api_key
+    if not key:
+        raise RuntimeError('GEMINI_API_KEY is not set, but CHAT_PROVIDER or EMBED_PROVIDER is gemini.')
+    return genai.Client(api_key=key)
+
+
+@trace("gemini_embed",run_type="embedding",process_outputs=lambda vector:{"dimensions":len(vector)})
+def embed(text, kind='document'):
+    # Same idea as Cohere's input_type: chunks and questions are embedded for their role in retrieval.
+    result = client().models.embed_content(model=settings().gemini_embed_model, contents=text,
+        config=types.EmbedContentConfig(task_type='RETRIEVAL_QUERY' if kind == 'query' else 'RETRIEVAL_DOCUMENT',
+                                         output_dimensionality=settings().embed_dim))
+    return list(result.embeddings[0].values)
+
+
+@trace("gemini_answer",run_type="llm")
+def answer(system, prompt):
+    model = settings().gemini_chat_model
+    # Gemini 3 models think before answering; 'low' skips most of it, roughly halving response time.
+    level = settings().gemini_thinking_level
+    thinking = types.ThinkingConfig(thinking_level=level) if level and not model.startswith('gemini-2') else None
+    resp = client().models.generate_content(model=model, contents=prompt,
+        config=types.GenerateContentConfig(system_instruction=system, temperature=0.1, thinking_config=thinking,
+                                           max_output_tokens=settings().gemini_max_output_tokens))
+    usage = resp.usage_metadata
+    record_llm(model, getattr(usage, 'prompt_token_count', 0) or 0,
+               getattr(usage, 'candidates_token_count', 0) or 0, 'google')
+    return resp.text or ''
