@@ -306,11 +306,12 @@ This repository's intended deployment pattern uses **GitHub Actions + Amazon ECR
 The deployment runs in Singapore (`ap-southeast-1`) and uses **no stored AWS access keys**:
 
 1. **ECR:** private repository `hound-ai`, scan on push, immutable tags, and a lifecycle rule that keeps only the last 5 images.
-2. **GitHub deploy role** (`hound-ai-github-deploy`): GitHub Actions assumes it through OIDC. Its trust policy accepts only `repo:<owner>/Hound-AI:environment:production`, and it may only push to the `hound-ai` repository.
+2. **GitHub deploy role** (`hound-ai-github-deploy`): GitHub Actions assumes it through OIDC. Its trust policy accepts only the production environment's token. This repository uses GitHub's immutable subject format, so the condition is `repo:<owner>@<owner-id>/Hound-AI@<repo-id>:environment:production` (check yours with `gh api repos/<owner>/Hound-AI/actions/oidc/customization/sub`). The role may only push to the `hound-ai` repository.
 3. **EC2 role** (`hound-ai-ec2`, attached as the instance profile): pulls the image, reads and writes S3 under `tenants/`, calls the configured Bedrock models, and lets Systems Manager manage the server. The container gets these credentials from the instance metadata service (IMDSv2, hop limit 2).
 4. **EC2 server:** `t3.small`, Amazon Linux 2023, 20 GB encrypted gp3 disk, Docker, 1 GB swap, an Elastic IP, and a security group that opens only port 8000. There is no SSH; use Systems Manager Session Manager.
 5. **Self-hosted runner:** installed as the `runner` user (in the `docker` group) with the label `hound-ai-ec2`, running as a service.
-6. **S3 CORS:** add `http://<elastic-ip>:8000` to the bucket's allowed origins so browsers can upload.
+6. **S3 CORS:** add the site's origin (`https://hound.nivash.xyz`, and `http://<elastic-ip>:8000` while testing by IP) to the bucket's allowed origins so browsers can upload.
+7. **Cloudflare Tunnel:** `hound.nivash.xyz` is served through a remotely managed Cloudflare Tunnel. The deploy runs a `cloudflared` container next to the app on a private Docker network (public hostname service: `http://hound-ai:8000`), using the `CLOUDFLARE_TUNNEL_TOKEN` secret. Cloudflare provides HTTPS, bot protection, the WAF and rate limiting; once the repository variable `TUNNEL_ONLY=true` is set, the app listens only on localhost, cookies are Secure, and the security group needs no inbound rules.
 
 Because the repository is public, require approval for workflows from all outside contributors (`Settings → Actions → General`), and restrict the `production` environment to the `production` branch, so a fork's pull request cannot run code on the server.
 
@@ -325,8 +326,9 @@ Repository **variables** (`Settings → Secrets and variables → Actions → Va
 | `ECR_REPOSITORY_NAME` | `hound-ai` (the name, not the full URI) |
 | `CHAT_PROVIDER`, `EMBED_PROVIDER` | `bedrock` or `gemini` |
 | `GEMINI_CHAT_MODEL`, `GEMINI_EMBED_MODEL`, `GEMINI_THINKING_LEVEL` | optional; defaults `gemini-3.5-flash-lite`, `gemini-embedding-2`, `low` |
+| `TUNNEL_ONLY` | `true` once the site works through the Cloudflare Tunnel (localhost binding, Secure cookies, trusted proxy headers) |
 
-**Secrets** in the `production` environment: `S3_BUCKET`, `BEDROCK_EMBED_MODEL`, `BEDROCK_CHAT_MODEL`, `EMBED_DIM`, `PINECONE_API_KEY`, `PINECONE_INDEX_NAME`, `PINECONE_CLOUD`, `PINECONE_REGION`, `PINECONE_READY_TIMEOUT`, `DATABASE_URL`, `LANGSMITH_API_KEY`, `SESSION_SECRET` (use a new value for production), `HITL_ENABLED`, `MEMORY_TURNS`, and `GEMINI_API_KEY` when a provider is `gemini`.
+**Secrets** in the `production` environment: `S3_BUCKET`, `BEDROCK_EMBED_MODEL`, `BEDROCK_CHAT_MODEL`, `EMBED_DIM`, `PINECONE_API_KEY`, `PINECONE_INDEX_NAME`, `PINECONE_CLOUD`, `PINECONE_REGION`, `PINECONE_READY_TIMEOUT`, `DATABASE_URL`, `LANGSMITH_API_KEY`, `SESSION_SECRET` (use a new value for production), `HITL_ENABLED`, `MEMORY_TURNS`, and `GEMINI_API_KEY` when a provider is `gemini`, and `CLOUDFLARE_TUNNEL_TOKEN` for the Cloudflare Tunnel.
 
 The workflow (`.github/workflows/cicd.yaml`):
 

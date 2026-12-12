@@ -270,7 +270,11 @@ jobs:
           # Sign-in (demo accounts are seeded separately with scripts/init_db.py)
           SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
           TENANT_ID: college
-          COOKIE_SECURE: "false"  # set "true" once the site is served over https
+          # TUNNEL_ONLY (repository variable): "true" once https://<domain> through the Cloudflare Tunnel works.
+          # It binds the app to localhost (reachable only via the tunnel), marks the session cookie Secure,
+          # and trusts the tunnel's forwarded headers. Leave unset while the app is still used by IP over HTTP.
+          TUNNEL_ONLY: ${{ vars.TUNNEL_ONLY || 'false' }}
+          CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
           DEMO_LOGIN: "false"  # "true" lets anyone sign in as any demo role, including admin, with one click
 
           # Application
@@ -279,6 +283,15 @@ jobs:
 
         run: |
           set -euo pipefail
+
+          if [ "$TUNNEL_ONLY" = true ]; then
+            BIND=127.0.0.1; export COOKIE_SECURE=true FORWARDED_ALLOW_IPS='*'
+          else
+            BIND=0.0.0.0; export COOKIE_SECURE=false FORWARDED_ALLOW_IPS=127.0.0.1
+          fi
+
+          # The app and the Cloudflare Tunnel share a private Docker network.
+          docker network create hound-net 2>/dev/null || true
 
           docker run -d \
             --name hound-ai \
@@ -308,11 +321,27 @@ jobs:
             -e SESSION_SECRET \
             -e TENANT_ID \
             -e COOKIE_SECURE \
+            -e FORWARDED_ALLOW_IPS \
             -e DEMO_LOGIN \
             -e HITL_ENABLED \
             -e MEMORY_TURNS \
-            -p 8000:8000 \
+            --network hound-net \
+            -p "$BIND:8000:8000" \
             "$IMAGE"
+
+          # Cloudflare Tunnel: an outbound connection that serves the public hostname
+          # (configured in Cloudflare as http://hound-ai:8000). Skipped until the token secret exists.
+          docker rm -f hound-tunnel 2>/dev/null || true
+          if [ -n "${CLOUDFLARE_TUNNEL_TOKEN:-}" ]; then
+            docker run -d \
+              --name hound-tunnel \
+              --restart unless-stopped \
+              --network hound-net \
+              -e TUNNEL_TOKEN="$CLOUDFLARE_TUNNEL_TOKEN" \
+              cloudflare/cloudflared:2026.12.0 tunnel --no-autoupdate run
+          else
+            echo "::notice::CLOUDFLARE_TUNNEL_TOKEN not set; Cloudflare Tunnel not started"
+          fi
 
       # ----------------------------------------
       # VERIFY DEPLOYMENT
@@ -338,6 +367,15 @@ jobs:
             --retry-delay 3 \
             http://127.0.0.1:8000/health/live \
             > /dev/null
+
+          if docker inspect hound-tunnel > /dev/null 2>&1; then
+            if ! docker inspect -f '{{.State.Running}}' hound-tunnel | grep -qx true; then
+              echo "::error::Cloudflare Tunnel container is not running"
+              docker logs --tail 50 hound-tunnel
+              exit 1
+            fi
+            echo "Cloudflare Tunnel is running"
+          fi
 
           echo "Hound-AI deployed successfully"
 
