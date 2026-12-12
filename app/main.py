@@ -17,7 +17,7 @@ from app.db import connection, audit
 from app.rag import chat
 from app.guardrails import check_input, classify_input
 from app.memory import history, save_turn, list_messages
-from worker.ingest import process_s3_key
+from worker.ingest import IngestError, process_s3_key
 
 initialize()
 
@@ -114,7 +114,9 @@ def complete_upload(body:CompleteUpload,p:Principal=Depends(require('teacher','a
     if row['status']=='processing': raise HTTPException(409,'Already processing')
     try:
         process_s3_key(row['s3_key'])
-    except Exception as exc:
+    except IngestError as exc:  # a problem with the file: tell the uploader what it is
+        raise HTTPException(422,f'Upload failed: {exc}') from exc
+    except Exception as exc:  # anything else stays in the server logs
         raise HTTPException(502,'Ingestion failed. Check server logs and document status.') from exc
     return {'status':'ready'}
 

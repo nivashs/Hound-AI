@@ -249,3 +249,39 @@ def test_chat_and_embeddings_switch_independently(cloud, monkeypatch):
     monkeypatch.setattr(settings(), 'chat_provider', 'gemini')  # embeddings stay on Bedrock
     chat(person('teacher'), 'Explain the second law')
     assert cloud.index.namespace == 'tenant-college' and 'Answer directly' in fake.system
+
+
+# --- Ingestion: Word tables and clear upload errors --------------------------------------
+def test_word_tables_are_read_in_document_order():
+    import io, docx
+    from worker.ingest import parse
+    d = docx.Document()
+    d.add_paragraph('Before the table')
+    table = d.add_table(rows=2, cols=2)
+    for r, row in enumerate([('Criterion', 'Marks'), ('Edge cases', '10')]):
+        for c, text in enumerate(row): table.cell(r, c).text = text
+    d.add_paragraph('After the table')
+    buf = io.BytesIO(); d.save(buf)
+    assert parse(buf.getvalue(), '.docx')[0][1].split('\n') == [
+        'Before the table', 'Criterion | Marks', 'Edge cases | 10', 'After the table']
+
+
+@pytest.mark.parametrize('error,status,shown', [
+    ('file', 422, 'No text could be extracted'),
+    ('internal', 502, 'Check server logs'),
+])
+def test_upload_errors_explain_file_problems_but_hide_internal_ones(client, monkeypatch, error, status, shown):
+    import app.main as main
+    from worker.ingest import IngestError
+    class DocConn(FakeConn):  # the document row the complete endpoint looks up
+        def execute(self, sql, params=()):
+            return SimpleNamespace(fetchone=lambda: {'s3_key': 'tenants/college/incoming/x/v1.pdf', 'status': 'pending'})
+    monkeypatch.setattr(main, 'connection', lambda: DocConn())
+    def fail(key):
+        raise IngestError('No text could be extracted. Scanned PDFs need OCR first.') if error == 'file' \
+            else RuntimeError('pinecone host and key details')
+    monkeypatch.setattr(main, 'process_s3_key', fail)
+    sign_in(client, 'teacher')
+    res = client.post('/api/documents/complete', json={'document_id': '00000000-0000-0000-0000-000000000000'})
+    assert res.status_code == status and shown in res.json()['detail']
+    assert 'pinecone' not in res.json()['detail']
