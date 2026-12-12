@@ -50,6 +50,7 @@ test/test_access.py Automated tests (pytest; Pinecone, Bedrock, Gemini and Postg
 test.py, test/bedrock_test.py, test/gemini_test.py  Manual smoke scripts that call real AWS or Gemini (not collected by pytest)
 samples/            Fictional CS102 test documents (everyone / teachers-only / edge-cases) and a test script; rebuilt by samples/build_samples.py
 docs/               Setup guides, architecture diagram, project PDF
+journal/            Dated work log (YYYY-MM-DD.md): decisions, infrastructure outside the repo, gotchas, open items. Read the latest entry first
 .github/workflows/cicd.yaml  CI/CD pipeline
 ```
 
@@ -134,5 +135,6 @@ Tests live in `test/test_*.py` and must not call real AWS, Gemini, Pinecone or P
 
 ## Docs
 
+- **Start with `journal/`:** its latest entry describes the current production setup (AWS, Cloudflare, GitHub settings) and the open items. When you finish a meaningful piece of work, add or extend the entry for that day, with no secrets.
 - `README.md` is the main guide; `docs/1.` and `docs/2.` cover setup, `docs/3.` the build order.
 - `docs/Hound-AI Architecture Diagram.png` and `docs/Hound-AI_Project_docs.pdf` are rendered images/PDFs. They cannot be edited as text; if architecture changes, regenerate them rather than leaving them stale, and mention it to the user.
