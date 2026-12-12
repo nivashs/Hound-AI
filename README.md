@@ -306,7 +306,7 @@ This repository's intended deployment pattern uses **GitHub Actions + Amazon ECR
 The deployment runs in Singapore (`ap-southeast-1`) and uses **no stored AWS access keys**:
 
 1. **ECR:** private repository `hound-ai`, scan on push, immutable tags, and a lifecycle rule that keeps only the last 5 images.
-2. **GitHub deploy role** (`hound-ai-github-deploy`): GitHub Actions assumes it through OIDC. Its trust policy accepts only `repo:<owner>/Hound-AI:environment:production`, and it may only push to the `hound-ai` repository.
+2. **GitHub deploy role** (`hound-ai-github-deploy`): GitHub Actions assumes it through OIDC. Its trust policy accepts only the production environment's token. This repository uses GitHub's immutable subject format, so the condition is `repo:<owner>@<owner-id>/Hound-AI@<repo-id>:environment:production` (check yours with `gh api repos/<owner>/Hound-AI/actions/oidc/customization/sub`). The role may only push to the `hound-ai` repository.
 3. **EC2 role** (`hound-ai-ec2`, attached as the instance profile): pulls the image, reads and writes S3 under `tenants/`, calls the configured Bedrock models, and lets Systems Manager manage the server. The container gets these credentials from the instance metadata service (IMDSv2, hop limit 2).
 4. **EC2 server:** `t3.small`, Amazon Linux 2023, 20 GB encrypted gp3 disk, Docker, 1 GB swap, an Elastic IP, and a security group that opens only port 8000. There is no SSH; use Systems Manager Session Manager.
 5. **Self-hosted runner:** installed as the `runner` user (in the `docker` group) with the label `hound-ai-ec2`, running as a service.
