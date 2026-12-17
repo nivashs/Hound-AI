@@ -352,6 +352,35 @@ curl --fail http://127.0.0.1:8000/health/ready
 
 The readiness endpoint may fail when required dependencies are unavailable; investigate the response and application logs. Use HTTPS and a reverse proxy/load balancer before opening the app to real users.
 
+### Rotate the Cloudflare Tunnel token
+
+Anyone with the tunnel token can run a connector for `hound.nivash.xyz` and receive its traffic. Rotate it if it is ever pasted, shared or stored somewhere it shouldn't be, and as routine hygiene. The token lives only in the GitHub `production` secret `CLOUDFLARE_TUNNEL_TOKEN`; the deploy job passes it to the `hound-tunnel` container, which is the tunnel's only replica.
+
+1. **Rotate in Cloudflare.** Go to Networking → Tunnels → `hound-ai` → Overview → **Tunnel token** card → **Rotate token**.
+   - If the token may have leaked, tick **Also disconnect existing replicas**. This drops every connector, including any started by someone else with the old token, and the site is down until step 3 finishes (a few minutes).
+   - For routine rotation leave it unticked. Running connectors stay connected; the old token just can't open new connections.
+   - Confirm with **Rotate token**, then copy the new token from the dialog. Copy it in your own browser; never paste it into chat, notes, code or commit messages.
+2. **Store it in GitHub straight from the clipboard**, so the value is never shown. This keeps only the token if you copied a whole `cloudflared … --token <token>` command, then clears the clipboard:
+
+   ```bash
+   pbpaste | sed -E 's/.*--token[[:space:]]+([^[:space:]]+).*/\1/' | gh secret set CLOUDFLARE_TUNNEL_TOKEN --env production --repo nivashs/Hound-AI && pbcopy < /dev/null && echo "Tunnel token stored in GitHub"
+   ```
+
+3. **Restart the tunnel with the new token** by re-running only the deploy job of the latest production run. It replaces both containers, so expect a short outage. Don't start a new run: image tags are immutable, so rebuilding the same commit fails.
+
+   ```bash
+   RUN=$(gh run list --repo nivashs/Hound-AI --branch production --limit 1 --json databaseId -q '.[0].databaseId')
+   JOB=$(gh run view "$RUN" --repo nivashs/Hound-AI --json jobs -q '.jobs[] | select(.name=="Continuous Deployment") | .databaseId')
+   gh run rerun "$RUN" --repo nivashs/Hound-AI --job "$JOB" && gh run watch "$RUN" --repo nivashs/Hound-AI --exit-status
+   ```
+
+4. **Verify.**
+   - `curl -s https://hound.nivash.xyz/health/ready` returns 200.
+   - The tunnel's page in Cloudflare shows the tunnel **Healthy** with exactly **1** replica, connecting from the server's Elastic IP. If you rotated without disconnecting, an extra replica means someone else holds the old token: rotate again with **Also disconnect existing replicas** ticked.
+5. **Delete every old copy** of the token (notes, shell history, files). It no longer opens new connections, but there is no reason to keep it.
+
+Never run the `docker run … cloudflared … --token` command Cloudflare shows on your own machine: it adds a second replica that receives part of the traffic and fails, because `hound-ai:8000` exists only on the server.
+
 ## API Reference
 
 Selected routes in the reference application:
