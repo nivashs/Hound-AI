@@ -223,6 +223,7 @@ SESSION_SECRET=long-random-string   # python -c "import secrets; print(secrets.t
 COOKIE_SECURE=false                 # true when served over https
 DEMO_PASSWORD=choose-a-demo-password
 DEMO_LOGIN=false                    # true: one-click demo sign-in, no password
+DEMO_LOGIN_ROLES=                   # or one-click for some roles only, e.g. student,teacher
 
 LANGSMITH_TRACING=true
 LANGSMITH_ENDPOINT=https://apac.api.smith.langchain.com
@@ -313,7 +314,7 @@ The deployment runs in Singapore (`ap-southeast-1`) and uses **no stored AWS acc
 6. **S3 CORS:** add the site's origin (`https://hound.nivash.xyz`, and `http://<elastic-ip>:8000` while testing by IP) to the bucket's allowed origins so browsers can upload.
 7. **Cloudflare Tunnel:** `hound.nivash.xyz` is served through a remotely managed Cloudflare Tunnel. The deploy runs a `cloudflared` container next to the app on a private Docker network (public hostname service: `http://hound-ai:8000`), using the `CLOUDFLARE_TUNNEL_TOKEN` secret. Cloudflare provides HTTPS, bot protection, the WAF and rate limiting; once the repository variable `TUNNEL_ONLY=true` is set, the app listens only on localhost, cookies are Secure, and the security group needs no inbound rules.
 
-**Live at https://hound.nivash.xyz.** `nivash.xyz`'s DNS is on Cloudflare (the portfolio's Vercel records stay "DNS only"); `hound.nivash.xyz` is served only through the tunnel with `TUNNEL_ONLY=true`, so the EC2 security group has no inbound rules. Cloudflare settings in use: Always Use HTTPS, Bot Fight Mode, and a rate limiting rule that blocks an IP for 10 seconds after more than 5 requests to `/auth/login` in 10 seconds.
+**Live at https://hound.nivash.xyz.** `nivash.xyz`'s DNS is on Cloudflare (the portfolio's Vercel records stay "DNS only"); `hound.nivash.xyz` is served only through the tunnel with `TUNNEL_ONLY=true`, so the EC2 security group has no inbound rules. Cloudflare settings in use: Always Use HTTPS, Bot Fight Mode, and a rate limiting rule that blocks an IP for 10 seconds after more than 5 sign-in requests (`/auth/login` and the one-click `/auth/demo/…`) in 10 seconds. Visitors can sign in as student or teacher with one click (`DEMO_LOGIN_ROLES=student,teacher`); admin needs the demo password.
 
 Because the repository is public, require approval for workflows from all outside contributors (`Settings → Actions → General`), and restrict the `production` environment to the `production` branch, so a fork's pull request cannot run code on the server.
 

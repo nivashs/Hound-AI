@@ -10,8 +10,8 @@
 <label class="field-stack">Password<input id="password" type="password" autocomplete="current-password" required></label>
 <div id="loginError" class="login-error" role="alert"></div>
 <button type="submit">Sign in</button>
-<div class="demo-note" data-one-click="{{ 'true' if demo_login else 'false' }}"><span class="eyebrow" style="margin:0">{{ 'Try a demo account' if demo_login else 'Demo accounts' }}</span>
-<div class="demo-users"><button type="button" data-user="student">student</button><button type="button" data-user="teacher">teacher</button><button type="button" data-user="admin">admin</button></div>
-<small>{{ 'Click one to sign in straight away, no password needed.' if demo_login else 'Click one to fill the username. The password is the demo password set for this deployment.' }}</small></div>
+<div class="demo-note"><span class="eyebrow" style="margin:0">{{ 'Try a demo account' if one_click else 'Demo accounts' }}</span>
+<div class="demo-users">{% for r in ['student','teacher','admin'] %}<button type="button" data-user="{{ r }}" data-one-click="{{ 'true' if r in one_click else 'false' }}">{{ r }}</button>{% endfor %}</div>
+<small>{% if one_click|length == 3 %}Click one to sign in straight away, no password needed.{% elif one_click %}{{ ['student','teacher','admin']|select('in', one_click)|join(' and ')|capitalize }}: one click, no password. {{ ['student','teacher','admin']|reject('in', one_click)|join(' and ')|capitalize }}: click to fill the username, then enter the demo password.{% else %}Click one to fill the username. The password is the demo password set for this deployment.{% endif %}</small></div>
 </form></main>
-<script src="/static/js/login.js?v=demo-1"></script></body></html>
+<script src="/static/js/login.js?v=demo-2"></script></body></html>

@@ -10,7 +10,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 from contextlib import asynccontextmanager
 from app.observability import initialize, conversation, flush
-from app.auth import principal, Principal, require, AUDIENCES, router as auth_router
+from app.auth import principal, Principal, require, AUDIENCES, demo_roles, router as auth_router
 from app.aws import client
 from app.config import settings
 from app.db import connection, audit
@@ -63,7 +63,7 @@ def home(request:Request):
 @app.get('/login',response_class=HTMLResponse)
 def login_page(request:Request):
     if request.session.get('user'): return RedirectResponse('/',303)
-    return templates.TemplateResponse('login.html',{'request':request,'demo_login':settings().demo_login})
+    return templates.TemplateResponse('login.html',{'request':request,'one_click':demo_roles()})
 
 
 
