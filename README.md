@@ -223,6 +223,7 @@ SESSION_SECRET=long-random-string   # python -c "import secrets; print(secrets.t
 COOKIE_SECURE=false                 # true when served over https
 DEMO_PASSWORD=choose-a-demo-password
 DEMO_LOGIN=false                    # true: one-click demo sign-in, no password
+DEMO_LOGIN_ROLES=                   # or one-click for some roles only, e.g. student,teacher
 
 LANGSMITH_TRACING=true
 LANGSMITH_ENDPOINT=https://apac.api.smith.langchain.com
@@ -313,6 +314,8 @@ The deployment runs in Singapore (`ap-southeast-1`) and uses **no stored AWS acc
 6. **S3 CORS:** add the site's origin (`https://hound.nivash.xyz`, and `http://<elastic-ip>:8000` while testing by IP) to the bucket's allowed origins so browsers can upload.
 7. **Cloudflare Tunnel:** `hound.nivash.xyz` is served through a remotely managed Cloudflare Tunnel. The deploy runs a `cloudflared` container next to the app on a private Docker network (public hostname service: `http://hound-ai:8000`), using the `CLOUDFLARE_TUNNEL_TOKEN` secret. Cloudflare provides HTTPS, bot protection, the WAF and rate limiting; once the repository variable `TUNNEL_ONLY=true` is set, the app listens only on localhost, cookies are Secure, and the security group needs no inbound rules.
 
+**Live at https://hound.nivash.xyz.** `nivash.xyz`'s DNS is on Cloudflare (the portfolio's Vercel records stay "DNS only"); `hound.nivash.xyz` is served only through the tunnel with `TUNNEL_ONLY=true`, so the EC2 security group has no inbound rules. Cloudflare settings in use: Always Use HTTPS, Bot Fight Mode, and a rate limiting rule that blocks an IP for 10 seconds after more than 5 sign-in requests (`/auth/login` and the one-click `/auth/demo/…`) in 10 seconds. Visitors can sign in as student or teacher with one click (`DEMO_LOGIN_ROLES=student,teacher`); admin needs the demo password.
+
 Because the repository is public, require approval for workflows from all outside contributors (`Settings → Actions → General`), and restrict the `production` environment to the `production` branch, so a fork's pull request cannot run code on the server.
 
 ### GitHub Actions configuration
@@ -349,6 +352,35 @@ curl --fail http://127.0.0.1:8000/health/ready
 ```
 
 The readiness endpoint may fail when required dependencies are unavailable; investigate the response and application logs. Use HTTPS and a reverse proxy/load balancer before opening the app to real users.
+
+### Rotate the Cloudflare Tunnel token
+
+Anyone with the tunnel token can run a connector for `hound.nivash.xyz` and receive its traffic. Rotate it if it is ever pasted, shared or stored somewhere it shouldn't be, and as routine hygiene. The token lives only in the GitHub `production` secret `CLOUDFLARE_TUNNEL_TOKEN`; the deploy job passes it to the `hound-tunnel` container, which is the tunnel's only replica.
+
+1. **Rotate in Cloudflare.** Go to Networking → Tunnels → `hound-ai` → Overview → **Tunnel token** card → **Rotate token**.
+   - If the token may have leaked, tick **Also disconnect existing replicas**. This drops every connector, including any started by someone else with the old token, and the site is down until step 3 finishes (a few minutes).
+   - For routine rotation leave it unticked. Running connectors stay connected; the old token just can't open new connections.
+   - Confirm with **Rotate token**, then copy the new token from the dialog. Copy it in your own browser; never paste it into chat, notes, code or commit messages.
+2. **Store it in GitHub straight from the clipboard**, so the value is never shown. This keeps only the token if you copied a whole `cloudflared … --token <token>` command, then clears the clipboard:
+
+   ```bash
+   pbpaste | sed -E 's/.*--token[[:space:]]+([^[:space:]]+).*/\1/' | gh secret set CLOUDFLARE_TUNNEL_TOKEN --env production --repo nivashs/Hound-AI && pbcopy < /dev/null && echo "Tunnel token stored in GitHub"
+   ```
+
+3. **Restart the tunnel with the new token** by re-running only the deploy job of the latest production run. It replaces both containers, so expect a short outage. Don't start a new run: image tags are immutable, so rebuilding the same commit fails.
+
+   ```bash
+   RUN=$(gh run list --repo nivashs/Hound-AI --branch production --limit 1 --json databaseId -q '.[0].databaseId')
+   JOB=$(gh run view "$RUN" --repo nivashs/Hound-AI --json jobs -q '.jobs[] | select(.name=="Continuous Deployment") | .databaseId')
+   gh run rerun "$RUN" --repo nivashs/Hound-AI --job "$JOB" && gh run watch "$RUN" --repo nivashs/Hound-AI --exit-status
+   ```
+
+4. **Verify.**
+   - `curl -s https://hound.nivash.xyz/health/ready` returns 200.
+   - The tunnel's page in Cloudflare shows the tunnel **Healthy** with exactly **1** replica, connecting from the server's Elastic IP. If you rotated without disconnecting, an extra replica means someone else holds the old token: rotate again with **Also disconnect existing replicas** ticked.
+5. **Delete every old copy** of the token (notes, shell history, files). It no longer opens new connections, but there is no reason to keep it.
+
+Never run the `docker run … cloudflared … --token` command Cloudflare shows on your own machine: it adds a second replica that receives part of the traffic and fails, because `hound-ai:8000` exists only on the server.
 
 ## API Reference
 

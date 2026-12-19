@@ -182,6 +182,27 @@ def test_demo_login_signs_in_with_that_role_only(client, monkeypatch):
     assert client.post('/auth/demo/superuser').status_code == 422
 
 
+def test_demo_login_roles_allow_only_the_listed_roles(client, monkeypatch):
+    monkeypatch.setattr(settings(), 'demo_login', False)
+    monkeypatch.setattr(settings(), 'demo_login_roles', 'student, Teacher,superuser')
+    assert auth.demo_roles() == {'student', 'teacher'}
+    assert client.post('/auth/demo/admin').status_code == 404
+    assert client.get('/api/documents').status_code == 401
+    assert client.post('/auth/demo/teacher').json() == {'name': 'Demo Teacher', 'role': 'teacher'}
+    assert client.get('/api/approvals').status_code == 403
+
+
+def test_login_page_marks_one_click_buttons(client, monkeypatch):
+    monkeypatch.setattr(settings(), 'demo_login', False)
+    monkeypatch.setattr(settings(), 'demo_login_roles', 'student,teacher')
+    page = client.get('/login').text
+    assert 'data-user="student" data-one-click="true"' in page
+    assert 'data-user="teacher" data-one-click="true"' in page
+    assert 'data-user="admin" data-one-click="false"' in page
+    monkeypatch.setattr(settings(), 'demo_login_roles', '')
+    assert 'data-one-click="true"' not in client.get('/login').text
+
+
 def test_sign_out_ends_the_session(client):
     sign_in(client, 'teacher')
     client.post('/auth/logout')

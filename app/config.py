@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     cookie_secure:bool=False  # set true when served over https
     demo_password:str=''  # used only by scripts/init_db.py to seed demo accounts
     demo_login:bool=False  # one-click sign-in as any demo account (no password); for demos only
+    demo_login_roles:str=''  # comma-separated roles allowed one-click sign-in when demo_login is off, e.g. student,teacher
 
 
 @lru_cache

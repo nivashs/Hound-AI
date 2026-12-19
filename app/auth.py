@@ -91,10 +91,17 @@ def login(body: Login, request: Request):
     return start_session(request, user)
 
 
+def demo_roles() -> set[str]:
+    """Roles that may sign in with one click: all of them with DEMO_LOGIN=true, else those in DEMO_LOGIN_ROLES."""
+    s = settings()
+    if s.demo_login: return set(ROLES)
+    return {r.strip().lower() for r in s.demo_login_roles.split(',')} & set(ROLES)
+
+
 @router.post('/auth/demo/{role}')
 def demo_login(role: Literal['admin', 'teacher', 'student'], request: Request):
-    """One-click sign-in as a seeded demo account. Off unless DEMO_LOGIN=true."""
-    if not settings().demo_login: raise HTTPException(404, 'Not found')
+    """One-click sign-in as a seeded demo account, only for roles in demo_roles() (none by default)."""
+    if role not in demo_roles(): raise HTTPException(404, 'Not found')
     with connection() as conn:
         user = conn.execute('SELECT username,display_name,role,tenant_id FROM users WHERE username=%s AND role=%s',
                             (role, role)).fetchone()
