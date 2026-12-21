@@ -1,9 +1,8 @@
 // Demo sign-in. The server sets an HttpOnly session cookie; no token is stored in the browser.
 const $=id=>document.getElementById(id);
-const oneClick=document.querySelector('.demo-note').dataset.oneClick==='true';
 document.querySelectorAll('[data-user]').forEach(b=>b.onclick=async()=>{
-  if(!oneClick){$('username').value=b.dataset.user;$('password').focus();return}
-  // One-click demo sign-in (DEMO_LOGIN=true): the server starts the session, no password involved.
+  if(b.dataset.oneClick!=='true'){$('username').value=b.dataset.user;$('password').focus();return}
+  // One-click demo sign-in (DEMO_LOGIN / DEMO_LOGIN_ROLES): the server starts the session, no password involved.
   $('loginError').textContent='';b.disabled=true;
   try{const res=await fetch('/auth/demo/'+b.dataset.user,{method:'POST'});
     if(res.ok){location.href='/';return}
