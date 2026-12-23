@@ -22,16 +22,31 @@ def embed(text, kind='document'):
     return list(result.embeddings[0].values)
 
 
-@trace("gemini_answer",run_type="llm")
-def answer(system, prompt):
+def request(system, prompt):
     model = settings().gemini_chat_model
     # Gemini 3 models think before answering; 'low' skips most of it, roughly halving response time.
     level = settings().gemini_thinking_level
     thinking = types.ThinkingConfig(thinking_level=level) if level and not model.startswith('gemini-2') else None
-    resp = client().models.generate_content(model=model, contents=prompt,
+    return dict(model=model, contents=prompt,
         config=types.GenerateContentConfig(system_instruction=system, temperature=0.1, thinking_config=thinking,
                                            max_output_tokens=settings().gemini_max_output_tokens))
-    usage = resp.usage_metadata
-    record_llm(model, getattr(usage, 'prompt_token_count', 0) or 0,
+
+
+def record_usage(usage):
+    record_llm(settings().gemini_chat_model, getattr(usage, 'prompt_token_count', 0) or 0,
                getattr(usage, 'candidates_token_count', 0) or 0, 'google')
+
+
+@trace("gemini_answer",run_type="llm")
+def answer(system, prompt):
+    resp = client().models.generate_content(**request(system, prompt))
+    record_usage(resp.usage_metadata)
     return resp.text or ''
+
+
+@trace("gemini_answer",run_type="llm",reduce_fn=''.join)
+def stream(system, prompt):
+    for chunk in client().models.generate_content_stream(**request(system, prompt)):
+        # Totals so far, recorded with every piece so that an answer stopped early still has its token usage.
+        if chunk.usage_metadata: record_usage(chunk.usage_metadata)
+        if chunk.text: yield chunk.text
