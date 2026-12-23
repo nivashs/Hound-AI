@@ -190,7 +190,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 select{font:inherit;font-size:13px;background:var(--surface);border:1px solid var(--border-strong);color:var(--text);padding:7px 10px;border-radius:7px}
 .field{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
 .doc-row{display:flex;justify-content:space-between;align-items:center;gap:12px;overflow-wrap:anywhere}
-.doc-row .audience{flex-shrink:0;white-space:nowrap}
+.doc-side{display:flex;align-items:center;gap:10px;flex-shrink:0}
+.doc-row .audience{white-space:nowrap}
 
 @media(max-width:760px){
   .shell{flex-direction:column}

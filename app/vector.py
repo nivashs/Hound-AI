@@ -4,6 +4,7 @@ import time
 from functools import lru_cache
 from pinecone import Pinecone, ServerlessSpec
 from app.config import settings
+from app.llm import PROVIDERS
 
 
 log = logging.getLogger(__name__)
@@ -48,10 +49,10 @@ def index():
     log.info('Pinecone index %s ready', name)
     return pc.Index(name)
 
-def namespace(tenant):
+def namespace(tenant, provider=None):
     # Vectors from different embedding models can't be compared, so each embedding provider
     # keeps its own namespace (Bedrock keeps the original name).
-    provider = settings().embed_provider
+    provider = provider or settings().embed_provider
     return f'tenant-{tenant}' if provider == 'bedrock' else f'tenant-{tenant}-{provider}'
 
 @trace("pinecone_upsert",run_type="tool",process_inputs=lambda i:{"tenant":i["tenant"],"records":len(i["records"])})
@@ -67,6 +68,14 @@ def search(tenant, vector, groups, owner, limit=5):
     return [{'id': m.id, 'score': m.score, 'metadata': m.metadata or {}}
             for m in result.matches]
 
-def delete_document(tenant, ids):
-    if ids:
-        index().delete(ids=ids, namespace=namespace(tenant))
+@trace("pinecone_delete",run_type="tool")
+def delete_document(tenant, document_id):
+    # Chunk ids start with the document id (worker/ingest.py). Every provider's namespace is cleared,
+    # because the document may have been indexed before EMBED_PROVIDER was switched.
+    for provider in PROVIDERS:
+        ns = namespace(tenant, provider)
+        for ids in list(index().list(prefix=f'{document_id}:', namespace=ns)):
+            delete_chunks(ids, ns)
+
+def delete_chunks(ids, ns):
+    index().delete(ids=ids, namespace=ns)
