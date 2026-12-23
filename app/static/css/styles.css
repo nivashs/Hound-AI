@@ -212,29 +212,17 @@ select{font:inherit;font-size:13px;background:var(--surface);border:1px solid va
   .chat-dock{padding:6px 12px 10px}
 }
 
-/* Login page: one large, square-cornered card, about as tall as it is wide on desktop. */
-.login-body{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:32px 24px;background:var(--surface-2)}
-:root[data-theme=dark] .login-body{background:var(--bg)}
-.login-wrap{width:100%;max-width:480px;overflow:visible}
-.login-card{min-height:480px;background:var(--surface);border:1px solid var(--border-strong);border-radius:2px;padding:32px 36px;display:flex;flex-direction:column;justify-content:space-between;gap:16px;box-shadow:var(--shadow)}
-.login-card .logo{margin:0;padding:0}
-.login-card .logo-text{display:block}
-.login-card .logo-mark{width:32px;height:32px;border-radius:2px}
-.login-card h1{margin:0 0 4px;font-size:24px;line-height:1.2;letter-spacing:-.4px}
-.login-card p{margin:0;color:var(--muted);font-size:14px}
-.login-fields{display:flex;flex-direction:column;gap:12px}
-.login-card input,.login-card button{border-radius:2px}
-.login-card button[type=submit]{height:42px;margin-top:4px;font-size:14px;font-weight:600}
-.field-stack{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:500}
-.field-stack input{height:42px;padding:0 12px;font-size:16px;font-weight:400}
-.login-error{color:var(--bad);font-size:13px}
-.login-error:empty{margin-top:-12px}
-.demo-note{border-top:1px solid var(--border);padding-top:16px;display:flex;flex-direction:column;gap:8px}
-.demo-title{font-size:13px;font-weight:500}
-.demo-users{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
-.demo-users button{height:36px;padding:0 8px;font-size:13px;text-transform:capitalize}
-.demo-note small{color:var(--muted);font-size:12px}
-@media(max-width:560px){
-  .login-body{padding:16px}
-  .login-card{min-height:0;padding:26px 22px;gap:20px}
-}
+/* Login page */
+.login-body{min-height:100vh;display:grid;place-items:center;padding:24px}
+.login-wrap{width:100%;max-width:400px;display:flex;flex-direction:column;gap:22px}
+.login-wrap .logo{margin:0;justify-content:center}
+.login-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:28px;display:flex;flex-direction:column;gap:14px;box-shadow:var(--shadow)}
+.login-card h1{margin:0;font-size:24px}
+.login-card p{margin:0;color:var(--muted)}
+.field-stack{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:500}
+.field-stack input{padding:10px 12px}
+.login-error{color:var(--bad);font-size:13px;min-height:18px}
+.demo-note{border-top:1px solid var(--border);padding-top:14px;display:flex;flex-direction:column;gap:8px}
+.demo-users{display:flex;gap:8px}
+.demo-users button{border-radius:999px;padding:5px 14px;font-family:var(--mono);font-size:12px}
+.demo-note small{color:var(--faint);font-size:12px}
