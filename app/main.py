@@ -116,6 +116,7 @@ def complete_upload(body:CompleteUpload,p:Principal=Depends(require('teacher','a
     if not row: raise HTTPException(404,'Document not found')
     if row['status']=='ready': return {'status':'ready'}
     if row['status']=='processing': raise HTTPException(409,'Already processing')
+    if row['status']=='retired': raise HTTPException(409,'This document is being deleted')
     try:
         process_s3_key(row['s3_key'])
     except IngestError as exc:  # a problem with the file: tell the uploader what it is
@@ -139,13 +140,15 @@ def documents(p:Principal=Depends(principal)):
 def remove_document(document_id:uuid.UUID,p:Principal=Depends(require('teacher','admin'))):
     """Delete a document's search chunks, then its file, then its record, so a failure part-way can be retried."""
     with connection() as conn:
-        # A 'processing' document older than 15 minutes was interrupted, so it may be deleted.
-        doc=conn.execute("""SELECT title,owner_sub,s3_key,status='processing' AND created_at>now()-interval '15 minutes' AS busy
+        # Wait for a recent upload to finish: its link still works for 5 minutes and could put the file back.
+        # An older one was probably interrupted; if it is still running, ingestion removes its own chunks.
+        doc=conn.execute("""SELECT title,owner_sub,s3_key,
+            status IN ('pending','processing') AND created_at>now()-interval '15 minutes' AS busy
             FROM documents WHERE id=%s AND tenant_id=%s FOR UPDATE""",(document_id,p.tenant)).fetchone()
         if not doc: raise HTTPException(404,'Document not found')
         if not p.may_delete(doc['owner_sub']):
             raise HTTPException(403,'Only an admin, or the teacher who uploaded it and signed in with a password, can delete this.')
-        if doc['busy']: raise HTTPException(409,'This document is still being processed. Try again in a minute.')
+        if doc['busy']: raise HTTPException(409,'This document is still being uploaded or processed. Try again in a few minutes.')
         conn.execute("UPDATE documents SET status='retired' WHERE id=%s AND tenant_id=%s",(document_id,p.tenant))
     try:
         delete_document(p.tenant,str(document_id))
@@ -154,8 +157,8 @@ def remove_document(document_id:uuid.UUID,p:Principal=Depends(require('teacher',
         log.exception('Deleting document %s failed',document_id)
         raise HTTPException(502,'The document was not fully deleted. Delete it again to finish.') from exc
     with connection() as conn:
-        conn.execute('DELETE FROM documents WHERE id=%s AND tenant_id=%s',(document_id,p.tenant))
-        audit(conn,p.subject,p.tenant,'document_deleted',{'document_id':str(document_id),'title':doc['title'],'owner':doc['owner_sub']})
+        if conn.execute('DELETE FROM documents WHERE id=%s AND tenant_id=%s RETURNING id',(document_id,p.tenant)).fetchone():
+            audit(conn,p.subject,p.tenant,'document_deleted',{'document_id':str(document_id),'title':doc['title'],'owner':doc['owner_sub']})
     return {'deleted':True}
 
 

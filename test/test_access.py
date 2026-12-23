@@ -8,8 +8,12 @@ os.environ.update(SESSION_SECRET='test-session-secret', LANGSMITH_TRACING='false
                   CHAT_PROVIDER='bedrock', EMBED_PROVIDER='bedrock', GEMINI_API_KEY='')  # ignore the local .env
 
 import asyncio
+import io
 import json
+import re
 import threading
+import uuid
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
@@ -286,66 +290,94 @@ def test_chat_and_embeddings_switch_independently(cloud, monkeypatch):
 
 # --- Deleting documents: who may, and what is left when a step fails ---------------------
 DOC = '11111111-1111-1111-1111-111111111111'
+KEY = f'tenants/college/incoming/{DOC}/v1.txt'
+
+
+class Library:
+    """One document in a small in-memory Postgres, Pinecone and S3. It follows the SQL it is sent, so a wrong
+    status, tenant or time limit in a query changes the outcome."""
+    def __init__(self):
+        self.now, self.audits, self.broken = datetime.now(), [], None
+        self.doc = {'id': DOC, 'tenant_id': 'college', 'title': 'notes.txt', 'owner_sub': 'teacher', 'status': 'ready',
+                    's3_key': KEY, 'allowed_groups': AUDIENCES['everyone'], 'current_version': 1,
+                    'created_at': self.now - timedelta(hours=1)}
+        self.chunks = {'tenant-college': {f'{DOC}:1:0': {}}, 'tenant-college-gemini': {f'{DOC}:1:0': {}, f'{DOC}:1:1': {}, 'other:1:0': {}}}
+        self.files = {KEY: b'The launch word is pineapple.'}
+
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+
+    def execute(self, sql, params=()):
+        params, doc = [str(p) if isinstance(p, uuid.UUID) else p for p in params], self.doc
+        if 'audit_events' in sql:
+            self.audits.append(params[2]); found = None
+        elif 'allowed_groups &&' in sql: found = doc
+        else:
+            wanted = dict(zip(re.findall(r'(\w+)=%s', sql.split('WHERE')[1]), params))
+            wanted.update(re.findall(r"AND (status)='(\w+)'", sql))
+            found = doc if doc and all(doc[k] == v for k, v in wanted.items()) else None
+        if found and ' AS busy' in sql:
+            statuses, minutes = re.search(r"status IN \((.*?)\) AND created_at>now\(\)-interval '(\d+) minutes' AS busy", sql).groups()
+            found = {**doc, 'busy': f"'{doc['status']}'" in statuses and doc['created_at'] > self.now - timedelta(minutes=int(minutes))}
+        elif found and sql.startswith('UPDATE'): doc['status'] = re.search(r"SET status='(\w+)'", sql)[1]
+        elif found and sql.startswith('DELETE'): self.doc = None
+        return SimpleNamespace(fetchone=lambda: found and dict(found), fetchall=lambda: [dict(found)] if found else [])
+
+    def list(self, prefix, namespace):
+        if self.broken == 'pinecone': raise RuntimeError('pinecone host and key details')
+        yield [i for i in self.chunks[namespace] if i.startswith(prefix)]
+    def delete(self, ids, namespace):
+        for i in ids: self.chunks[namespace].pop(i, None)
+    def upsert(self, vectors, namespace): self.chunks[namespace].update({v['id']: v['metadata'] for v in vectors})
+
+    def get_object(self, Bucket, Key): return {'ContentLength': len(self.files[Key]), 'Body': io.BytesIO(self.files[Key])}
+    def delete_object(self, Bucket, Key):
+        if self.broken == 's3': raise RuntimeError('AccessDenied for some-arn')
+        self.files.pop(Key, None)
+
+    def left(self): return [i for ids in self.chunks.values() for i in ids if i.startswith(DOC)]
+    def remove(self, doc=DOC): return self.client.delete(f'/api/documents/{doc}')
+    def complete(self): return self.client.post('/api/documents/complete', json={'document_id': DOC})
 
 
 @pytest.fixture
 def library(client, monkeypatch):
-    """One document owned by 'teacher', with chunks from both embedding providers and a neighbour's chunk."""
     import app.main as main
-    lib = SimpleNamespace(row={'title': 'notes.pdf', 'owner_sub': 'teacher', 's3_key': 'tenants/college/incoming/x/v1.pdf',
-                               'busy': False, 'status': 'ready'},
-                          chunks={'tenant-college': {f'{DOC}:1:0'}, 'tenant-college-gemini': {f'{DOC}:1:0', f'{DOC}:1:1', 'other:1:0'}},
-                          files={'tenants/college/incoming/x/v1.pdf'}, audits=[], broken=None)
-
-    class Conn(FakeConn):
-        def execute(self, sql, params=()):
-            found = lib.row if DOC in map(str, params) or 'allowed_groups &&' in sql else None
-            if sql.startswith('UPDATE documents'): lib.row['status'] = 'retired'
-            if sql.startswith('DELETE FROM documents'): lib.row = None
-            if 'audit_events' in sql: lib.audits.append(params[2])
-            return SimpleNamespace(fetchone=lambda: found, fetchall=lambda: [dict(found)] if found else [])
-
-    class Index:
-        def list(self, prefix, namespace):
-            if lib.broken == 'pinecone': raise RuntimeError('pinecone host and key details')
-            yield sorted(i for i in lib.chunks[namespace] if i.startswith(prefix))
-        def delete(self, ids, namespace): lib.chunks[namespace] -= set(ids)
-
-    def delete_object(Bucket, Key):
-        if lib.broken == 's3': raise RuntimeError('AccessDenied for some-arn')
-        lib.files.discard(Key)
-    monkeypatch.setattr(main, 'connection', lambda: Conn())
-    monkeypatch.setattr(vector, 'index', lambda: Index())
-    monkeypatch.setattr(main, 'client', lambda service: SimpleNamespace(delete_object=delete_object))
-    lib.delete = lambda doc=DOC: client.delete(f'/api/documents/{doc}')
-    lib.client = client
+    import worker.ingest as ingest
+    lib = Library(); lib.client, lib.ingest = client, ingest
+    for module in (main, ingest):
+        monkeypatch.setattr(module, 'connection', lambda: lib)
+        monkeypatch.setattr(module, 'client', lambda service: lib)
+    monkeypatch.setattr(vector, 'index', lambda: lib)
+    monkeypatch.setattr(ingest, 'embed', lambda text: [0.1])
     return lib
 
 
-def assert_untouched(lib):
-    assert lib.row['status'] == 'ready' and lib.files and len(lib.chunks['tenant-college-gemini']) == 3 and not lib.audits
+def assert_untouched(lib, status='ready'):
+    assert lib.doc['status'] == status and lib.files and len(lib.left()) == 3 and not lib.audits
 
 
 @pytest.mark.parametrize('who', ['teacher', 'admin'])
 def test_delete_removes_chunks_file_and_record(library, who):
     sign_in(library.client, who)
-    assert library.delete().json() == {'deleted': True}
-    assert library.row is None and not library.files and library.audits == ['document_deleted']
-    assert library.chunks == {'tenant-college': set(), 'tenant-college-gemini': {'other:1:0'}}
+    assert library.remove().json() == {'deleted': True}
+    assert library.doc is None and not library.files and library.audits == ['document_deleted']
+    assert library.chunks == {'tenant-college': {}, 'tenant-college-gemini': {'other:1:0': {}}}
+    assert library.remove().status_code == 404
 
 
 def test_students_and_signed_out_visitors_cannot_delete(library):
-    assert library.delete().status_code == 401
+    assert library.remove().status_code == 401
     sign_in(library.client, 'student')
-    assert library.delete().status_code == 403
+    assert library.remove().status_code == 403
     assert_untouched(library)
 
 
 def test_teachers_cannot_delete_someone_elses_document(library):
-    library.row['owner_sub'] = 'another-teacher'
+    library.doc['owner_sub'] = 'another-teacher'
     sign_in(library.client, 'teacher')
     assert library.client.get('/api/documents').json()['documents'][0]['can_delete'] is False
-    assert library.delete().status_code == 403
+    assert library.remove().status_code == 403
     assert_untouched(library)
 
 
@@ -353,35 +385,68 @@ def test_one_click_teachers_cannot_delete(library, monkeypatch):
     monkeypatch.setattr(settings(), 'demo_login_roles', 'student,teacher')
     assert library.client.post('/auth/demo/teacher').status_code == 200
     assert library.client.get('/api/documents').json()['documents'][0]['can_delete'] is False
-    assert library.delete().status_code == 403
+    assert library.remove().status_code == 403
     assert_untouched(library)
     sign_in(library.client, 'teacher')  # the same account with its password
     listed = library.client.get('/api/documents').json()['documents'][0]
     assert listed['can_delete'] is True and 'owner_sub' not in listed
+    library.client.post('/auth/demo/teacher')  # and one click again drops the right
+    assert library.remove().status_code == 403
 
 
-def test_a_document_being_processed_cannot_be_deleted(library):
-    library.row['busy'] = True
+def test_another_tenants_document_is_not_found(library):
+    library.doc['tenant_id'] = 'another-college'
     sign_in(library.client, 'admin')
-    assert library.delete().status_code == 409
+    assert library.remove().status_code == 404
     assert_untouched(library)
 
 
-def test_unknown_documents_are_not_found(library):
+@pytest.mark.parametrize('status,minutes,expected', [
+    ('pending', 1, 409), ('processing', 1, 409), ('pending', 20, 200), ('processing', 20, 200),
+    ('ready', 1, 200), ('failed', 1, 200), ('retired', 1, 200)])
+def test_only_a_recent_unfinished_upload_must_wait(library, status, minutes, expected):
+    library.doc.update(status=status, created_at=library.now - timedelta(minutes=minutes))
     sign_in(library.client, 'admin')
-    assert library.delete('22222222-2222-2222-2222-222222222222').status_code == 404
+    assert library.remove().status_code == expected
+    if expected == 409: assert_untouched(library, status)
+    else: assert library.doc is None and not library.left()
 
 
 @pytest.mark.parametrize('step', ['pinecone', 's3'])
 def test_a_failed_delete_can_be_finished_later(library, step):
     sign_in(library.client, 'teacher')
     library.broken = step
-    res = library.delete()
+    res = library.remove()
     assert res.status_code == 502 and 'pinecone' not in res.text and 'arn' not in res.text
-    assert library.row['status'] == 'retired' and not library.audits
+    assert library.doc['status'] == 'retired' and not library.audits
+    assert library.complete().status_code == 409  # not reported as ready
     library.broken = None
-    assert library.delete().status_code == 200
-    assert library.row is None and not library.files and library.chunks['tenant-college-gemini'] == {'other:1:0'}
+    assert library.remove().status_code == 200
+    assert library.doc is None and not library.files and not library.left()
+
+
+@pytest.mark.parametrize('broken,status', [(None, 200), ('s3', 502)])
+def test_a_document_deleted_during_processing_is_never_searchable(library, monkeypatch, broken, status):
+    library.doc.update(status='failed')  # an old upload, processed again
+    for ids in library.chunks.values(): ids.pop(f'{DOC}:1:0'), ids.pop(f'{DOC}:1:1', None)
+    sign_in(library.client, 'admin')
+    def delete_while_embedding(text):
+        library.broken = broken
+        assert library.remove().status_code == status
+        return [0.1]
+    monkeypatch.setattr(library.ingest, 'embed', delete_while_embedding)
+    res = library.complete()
+    assert res.status_code == 422 and 'deleted while' in res.json()['detail']
+    assert not library.left()
+    assert library.doc is None if broken is None else library.doc['status'] == 'retired'
+
+
+def test_processing_still_ends_ready(library):
+    library.doc.update(status='pending')
+    library.chunks['tenant-college'].clear()
+    sign_in(library.client, 'teacher')
+    assert library.complete().json() == {'status': 'ready'}
+    assert library.doc['status'] == 'ready' and list(library.chunks['tenant-college']) == [f'{DOC}:1:0']
 
 
 # --- Streaming: the same rules as /api/chat, shown while the answer is written ------------

@@ -5,7 +5,7 @@ from docx import Document
 from pypdf import PdfReader
 from app.aws import client
 from app.llm import embed
-from app.vector import upsert
+from app.vector import upsert, delete_chunks, namespace
 from app.config import settings
 from app.db import connection, audit
 from app.observability import trace, initialize
@@ -64,6 +64,7 @@ def process_s3_key(key):
         if not doc or doc['status']=='ready': return
         if doc['status'] not in ('pending','failed'): return
         conn.execute("UPDATE documents SET status='processing' WHERE id=%s",(doc['id'],))
+    vectors=[]
     try:
         obj=client('s3').get_object(Bucket=s.s3_bucket,Key=key)
         if obj['ContentLength']>s.max_upload_bytes: raise IngestError('The file is larger than the 10 MB limit.')
@@ -74,7 +75,6 @@ def process_s3_key(key):
         except Exception as exc: raise IngestError('The file could not be read; it may be damaged or in an unsupported format.') from exc
         parts=[(page,part) for page,text in pages for part in chunks(text)]
         if not parts: raise IngestError('No text could be extracted. Scanned or image-only PDFs need OCR first; upload a PDF with selectable text.')
-        vectors=[]
         for i,(page,part) in enumerate(parts):
             vectors.append({'id':f'{doc["id"]}:{doc["current_version"]}:{i}',
                 'values':embed(part),'metadata':{'document_id':str(doc['id']),
@@ -83,13 +83,16 @@ def process_s3_key(key):
         # Keep batches small; Pinecone metadata must fit the index's limits.
         for i in range(0,len(vectors),50): upsert(doc['tenant_id'],vectors[i:i+50])
         with connection() as conn:
-            conn.execute("UPDATE documents SET status='ready' WHERE id=%s",(doc['id'],))
+            if not conn.execute("UPDATE documents SET status='ready' WHERE id=%s AND status='processing' RETURNING id",(doc['id'],)).fetchone():
+                raise IngestError('This document was deleted while it was being processed.')
             audit(conn,doc['owner_sub'],doc['tenant_id'],'ingest_ready',{'document_id':str(doc['id']),'chunks':len(parts)})
         log.info('Ingested document %s chunks=%d',doc['id'],len(parts))
     except Exception as exc:
         log.exception('Ingestion failed for key %s',key)
         reason=str(exc) if isinstance(exc,IngestError) else 'internal error'
         with connection() as conn:
-            conn.execute("UPDATE documents SET status='failed' WHERE id=%s",(doc['id'],))
+            kept=conn.execute("UPDATE documents SET status='failed' WHERE id=%s AND status='processing' RETURNING id",(doc['id'],)).fetchone()
             audit(conn,doc['owner_sub'],doc['tenant_id'],'ingest_failed',{'document_id':str(doc['id']),'reason':reason})
+        if not kept:  # deleted meanwhile, so nothing else would ever remove these chunks from search
+            for i in range(0,len(vectors),50): delete_chunks([v['id'] for v in vectors[i:i+50]],namespace(doc['tenant_id']))
         raise

@@ -75,4 +75,7 @@ def delete_document(tenant, document_id):
     for provider in PROVIDERS:
         ns = namespace(tenant, provider)
         for ids in list(index().list(prefix=f'{document_id}:', namespace=ns)):
-            index().delete(ids=ids, namespace=ns)
+            delete_chunks(ids, ns)
+
+def delete_chunks(ids, ns):
+    index().delete(ids=ids, namespace=ns)
