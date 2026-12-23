@@ -395,6 +395,7 @@ Selected routes in the reference application:
 | `POST` | `/api/documents/complete` | Complete upload and initiate processing | teacher, admin |
 | `GET` | `/api/documents` | List documents the role may read | all |
 | `POST` | `/api/chat` | Ask a question (retrieval filtered by role) | all |
+| `POST` | `/api/chat/stream` | The same answer as server-sent events while it is written; used by the chat page | all |
 | `GET` | `/api/conversations/{conversation_id}/messages` | Retrieve your own chat messages | all |
 | `POST` | `/api/feedback` | Submit answer feedback | all |
 | `GET` | `/api/approvals` | List approval requests | admin |

@@ -1,10 +1,11 @@
 from app.observability import trace
 from typing import TypedDict,Any
+from langchain_core.runnables import RunnableConfig
 from langgraph.graph import StateGraph,START,END
-from app.llm import embed,answer
+from app.llm import embed,answer,stream
 from app.vector import search
 from app.config import settings
-from app.guardrails import check_input,check_output
+from app.guardrails import check_input,check_output,release
 
 
 class State(TypedDict,total=False):
@@ -39,9 +40,11 @@ def no_evidence(s): return {'answer':'I could not find supporting evidence in do
 
 
 
-def generate(s):
+def generate(s,config:RunnableConfig):
     evidence='\n\n'.join(f'[{i+1}] {h["metadata"].get("title", "Document")}, page {h["metadata"].get("page",1)}: {h["metadata"].get("text", "")}' for i,h in enumerate(s['passages']))
-    return {'answer':answer(s['question'],evidence,s.get('history',[]),s['principal'].role),'status':'answered'}
+    args=(s['question'],evidence,s.get('history',[]),s['principal'].role)
+    emit=config.get('configurable',{}).get('emit')
+    return {'answer':release(stream(*args),emit) if emit else answer(*args),'status':'answered'}
 
 
 
@@ -64,6 +67,6 @@ graph=make_graph()
 
 
 @trace("chat",process_inputs=lambda i:{'question':i['question'],'history_turns':len(i.get('history') or [])})
-def chat(p,question,history=None):
-    r=graph.invoke({'principal':p,'question':question,'history':history or []},config={'run_name':'hound_ai_graph'})
+def chat(p,question,history=None,emit=None):
+    r=graph.invoke({'principal':p,'question':question,'history':history or []},config={'run_name':'hound_ai_graph','configurable':{'emit':emit}})
     return {'answer':r['answer'],'sources':r.get('sources',[]),'status':r.get('status','answered')}
