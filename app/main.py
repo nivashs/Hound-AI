@@ -1,9 +1,10 @@
+import logging
 import re
 import uuid
 from pathlib import Path
 from fastapi import FastAPI, Depends, HTTPException, Request
 from typing import Literal
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from starlette.middleware.sessions import SessionMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -15,11 +16,14 @@ from app.aws import client
 from app.config import settings
 from app.db import connection, audit
 from app.rag import chat
+from app.streaming import events
 from app.guardrails import check_input, classify_input
 from app.memory import history, save_turn, list_messages
+from app.vector import delete_document
 from worker.ingest import IngestError, process_s3_key
 
 initialize()
+log=logging.getLogger(__name__)
 
 
 BASE=Path(__file__).resolve().parent
@@ -112,6 +116,7 @@ def complete_upload(body:CompleteUpload,p:Principal=Depends(require('teacher','a
     if not row: raise HTTPException(404,'Document not found')
     if row['status']=='ready': return {'status':'ready'}
     if row['status']=='processing': raise HTTPException(409,'Already processing')
+    if row['status']=='retired': raise HTTPException(409,'This document is being deleted')
     try:
         process_s3_key(row['s3_key'])
     except IngestError as exc:  # a problem with the file: tell the uploader what it is
@@ -125,16 +130,42 @@ def complete_upload(body:CompleteUpload,p:Principal=Depends(require('teacher','a
 @app.get('/api/documents')
 def documents(p:Principal=Depends(principal)):
     with connection() as conn:
-        rows=conn.execute('''SELECT id,title,status,current_version,created_at,allowed_groups FROM documents
+        rows=conn.execute('''SELECT id,title,status,current_version,created_at,allowed_groups,owner_sub FROM documents
             WHERE tenant_id=%s AND (allowed_groups && %s::text[] OR owner_sub=%s)
             ORDER BY created_at DESC LIMIT 100''',(p.tenant,list(p.groups),p.subject)).fetchall()
+    for row in rows: row['can_delete']=p.may_delete(row.pop('owner_sub'))
     return {'documents':rows}
 
+@app.delete('/api/documents/{document_id}')
+def remove_document(document_id:uuid.UUID,p:Principal=Depends(require('teacher','admin'))):
+    """Delete a document's search chunks, then its file, then its record, so a failure part-way can be retried."""
+    with connection() as conn:
+        # Wait for a recent upload to finish: its link still works for 5 minutes and could put the file back.
+        # An older one was probably interrupted; if it is still running, ingestion removes its own chunks.
+        doc=conn.execute("""SELECT title,owner_sub,s3_key,
+            status IN ('pending','processing') AND created_at>now()-interval '15 minutes' AS busy
+            FROM documents WHERE id=%s AND tenant_id=%s FOR UPDATE""",(document_id,p.tenant)).fetchone()
+        if not doc: raise HTTPException(404,'Document not found')
+        if not p.may_delete(doc['owner_sub']):
+            raise HTTPException(403,'Only an admin, or the teacher who uploaded it and signed in with a password, can delete this.')
+        if doc['busy']: raise HTTPException(409,'This document is still being uploaded or processed. Try again in a few minutes.')
+        conn.execute("UPDATE documents SET status='retired' WHERE id=%s AND tenant_id=%s",(document_id,p.tenant))
+    try:
+        delete_document(p.tenant,str(document_id))
+        client('s3').delete_object(Bucket=settings().s3_bucket,Key=doc['s3_key'])
+    except Exception as exc:
+        log.exception('Deleting document %s failed',document_id)
+        raise HTTPException(502,'The document was not fully deleted. Delete it again to finish.') from exc
+    with connection() as conn:
+        if conn.execute('DELETE FROM documents WHERE id=%s AND tenant_id=%s RETURNING id',(document_id,p.tenant)).fetchone():
+            audit(conn,p.subject,p.tenant,'document_deleted',{'document_id':str(document_id),'title':doc['title'],'owner':doc['owner_sub']})
+    return {'deleted':True}
 
 
 
-@app.post('/api/chat')
-def ask(body:Ask,p:Principal=Depends(principal)):
+
+def screen(body:Ask,p:Principal):
+    """Checks before any model call: 400 for a blocked question, a reply if it needs approval, else None."""
     reason=classify_input(body.question)
     if reason:
         with connection() as conn:
@@ -145,17 +176,33 @@ def ask(body:Ask,p:Principal=Depends(principal)):
             row=conn.execute('INSERT INTO approvals(tenant_id,requester,question,status) VALUES (%s,%s,%s,%s) RETURNING id',(p.tenant,p.subject,body.question,'pending')).fetchone()
             audit(conn,p.subject,p.tenant,'approval_requested',{'id':str(row['id'])})
         return {'answer':'This request needs administrator approval before any action, so it has been sent for review.','sources':[],'status':'pending_approval','approval_id':str(row['id'])}
+
+def take_turn(body:Ask,p:Principal,emit=None):
+    """Answer one question and save it to the conversation. emit(text) gets the answer while it is written."""
     conversation_id=body.conversation_id or uuid.uuid4()
     prior=history(p.tenant,p.subject,conversation_id)
     with conversation(conversation_id,p.tenant,p.role):
-        result=chat(p,body.question,prior)
-    save_turn(p.tenant,p.subject,conversation_id,body.question,result['answer'])
+        result=chat(p,body.question,prior,emit)
+    # Empty when it was stopped before any text was shown. Saving it now could land after the next question.
+    if result['answer']: save_turn(p.tenant,p.subject,conversation_id,body.question,result['answer'])
     if result.get('answer')=='The response was blocked by the sensitive-data output guardrail.':
         with connection() as conn:
             audit(conn,p.subject,p.tenant,'guardrail_output_blocked',{'conversation_id':str(conversation_id)})
         result['status']='guardrail_blocked'
         result['sources']=[]
     return {**result,'conversation_id':str(conversation_id)}
+
+@app.post('/api/chat')
+def ask(body:Ask,p:Principal=Depends(principal)):
+    return screen(body,p) or take_turn(body,p)
+
+@app.post('/api/chat/stream')
+def ask_stream(body:Ask,p:Principal=Depends(principal)):
+    """The same answer as /api/chat, as server-sent events: 'delta' pieces, then 'done' with the full reply, or 'error'."""
+    held=screen(body,p)
+    # no-transform keeps proxies such as Cloudflare from collecting the pieces to compress them.
+    return StreamingResponse(events(lambda emit:held or take_turn(body,p,emit)),media_type='text/event-stream',
+                             headers={'Cache-Control':'no-cache, no-transform'})
 
 @app.get('/api/conversations/{conversation_id}/messages')
 def conversation_messages(conversation_id:uuid.UUID,p:Principal=Depends(principal)):

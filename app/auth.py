@@ -25,12 +25,17 @@ class Principal:
     name: str
     role: str
     tenant: str
+    with_password: bool = False  # False for one-click sign-in, which anyone can use
 
     @property
     def groups(self): return (self.role,)
 
     @property
     def admin(self): return self.role == 'admin'
+
+    def may_delete(self, owner: str) -> bool:
+        """Admins may delete any document; teachers their own, but not after one-click sign-in, which visitors share."""
+        return self.admin or (self.role == 'teacher' and self.subject == owner and self.with_password)
 
 
 def hash_password(password: str, salt: bytes | None = None) -> str:
@@ -88,7 +93,7 @@ def login(body: Login, request: Request):
         audit(conn, username, user['tenant_id'] if user else settings().tenant_id,
               'login' if user else 'login_failed', {})
     if not user: raise HTTPException(401, 'Incorrect username or password')
-    return start_session(request, user)
+    return start_session(request, user, with_password=True)
 
 
 def demo_roles() -> set[str]:
@@ -110,10 +115,10 @@ def demo_login(role: Literal['admin', 'teacher', 'student'], request: Request):
     return start_session(request, user)
 
 
-def start_session(request: Request, user):
+def start_session(request: Request, user, with_password=False):
     request.session.clear()  # never reuse a pre-login session
     request.session['user'] = {'subject': user['username'], 'name': user['display_name'],
-                               'role': user['role'], 'tenant': user['tenant_id']}
+                               'role': user['role'], 'tenant': user['tenant_id'], 'with_password': with_password}
     return {'name': user['display_name'], 'role': user['role']}
 
 

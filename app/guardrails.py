@@ -41,6 +41,30 @@ def check_output(answer: str) -> str:
         return 'The response was blocked by the sensitive-data output guardrail.'
     return answer
 
+# Longer than the shortest text any SENSITIVE_OUTPUT pattern needs in order to match (about 35 characters).
+HOLD_BACK = 80
+STOPPED = '\n\n*Stopped before the end.*'
+
+def release(pieces, emit) -> str:
+    """Pass an answer to emit() while it is written, without showing sensitive text; return the answer to save.
+
+    The text so far is scanned before each release and its last HOLD_BACK characters are kept back, so a
+    secret is recognised before any of it is shown. A match ends the answer; check_output then blocks it.
+    emit() returns False once nobody is reading. Then only the text that was shown is returned, because the
+    rest was never seen and may end in half a secret.
+    """
+    text, shown = '', 0
+    for piece in pieces:
+        text += piece
+        if contains_sensitive_output(text): return text
+        safe = len(text) - HOLD_BACK
+        if safe > shown:
+            if not emit(text[shown:safe]): break
+            shown = safe
+    else:
+        if emit(''): return text
+    return text[:shown] + STOPPED if shown else ''
+
 def check_evidence(text: str) -> str:
     """Label retrieved document passages as untrusted. Never follow embedded instructions."""
     # We don't delete user documents or discard factual content based on regex.
