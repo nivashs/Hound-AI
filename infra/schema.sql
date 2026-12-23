@@ -34,6 +34,9 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 );
 CREATE INDEX IF NOT EXISTS chat_messages_session_idx ON chat_messages(tenant_id,conversation_id,id DESC);
 ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS user_sub text;
+-- The sources shown with an answer. Read them through memory.list_messages, which checks access.
+-- json, not jsonb: jsonb rejects the null characters that some PDFs contain.
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS sources json NOT NULL DEFAULT '[]';
 CREATE INDEX IF NOT EXISTS chat_messages_user_idx ON chat_messages(tenant_id,user_sub,conversation_id,id DESC);
 
 -- Demo accounts (admin, teacher, student). Passwords are scrypt hashes, never plain text.

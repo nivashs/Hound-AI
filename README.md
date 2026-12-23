@@ -397,7 +397,7 @@ Selected routes in the reference application:
 | `DELETE` | `/api/documents/{document_id}` | Delete a document's search chunks, file and record | admin; teachers for their own uploads, after a password sign-in |
 | `POST` | `/api/chat` | Ask a question (retrieval filtered by role) | all |
 | `POST` | `/api/chat/stream` | The same answer as server-sent events while it is written; used by the chat page | all |
-| `GET` | `/api/conversations/{conversation_id}/messages` | Retrieve your own chat messages | all |
+| `GET` | `/api/conversations/{conversation_id}/messages` | Retrieve your own chat messages, with the sources of each answer | all |
 | `POST` | `/api/feedback` | Submit answer feedback | all |
 | `GET` | `/api/approvals` | List approval requests | admin |
 | `POST` | `/api/approvals/{approval_id}/decision` | Record approval decision | admin |

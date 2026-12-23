@@ -225,6 +225,70 @@ def test_chat_history_is_scoped_to_the_user(monkeypatch):
     assert 'user_sub=%s' in sql and params[:2] == ('college', 'student')
 
 
+class ChatTable(FakeConn):
+    """chat_messages and documents in memory. Applies the document conditions that are present in the SQL."""
+    def __init__(self, docs):
+        super().__init__()
+        self.docs, self.messages = docs, []
+
+    def execute(self, sql, params=()):
+        if 'FROM users' in sql or 'audit_events' in sql: return super().execute(sql, params)
+        rows = []
+        if sql.startswith('INSERT INTO chat_messages'):
+            tenant, user, conversation, question, *_, answer, sources = params
+            self.messages += [{'key': (tenant, user, str(conversation)), 'role': role, 'content': content, 'sources': json.loads(found)}
+                              for role, content, found in (('user', question, '[]'), ('assistant', answer, sources))]
+        elif 'FROM chat_messages' in sql:
+            rows = [{'role': m['role'], 'content': m['content'], 'sources': [dict(s) for s in m['sources']]}
+                    for m in self.messages if m['key'] == (*params[:2], str(params[2]))]
+        elif 'FROM documents' in sql:
+            tenant, groups, user, ids = params
+            rows = [{'id': d['id']} for d in self.docs if d['id'] in ids
+                    and ('tenant_id=%s' not in sql or d['tenant_id'] == tenant)
+                    and ("status='ready'" not in sql or d['status'] == 'ready')
+                    and ('allowed_groups &&' not in sql or set(groups) & set(d['allowed_groups']) or d['owner_sub'] == user)]
+        return SimpleNamespace(fetchall=lambda: rows)
+
+
+@pytest.fixture
+def reopened(client, monkeypatch):
+    """Save one answer for a student with one source, change its document, then load the chat over the API."""
+    def load(change, viewer='student'):
+        doc = {'id': 'doc-1', 'tenant_id': 'college', 'status': 'ready', 'owner_sub': 'teacher', 'allowed_groups': AUDIENCES['everyone']}
+        table = ChatTable([] if change is None else [{**doc, **change}])
+        monkeypatch.setattr(memory, 'connection', lambda: table)
+        chat_id = '00000000-0000-0000-0000-000000000001'
+        source = {'index': 1, 'document_id': 'doc-1', 'title': 'Notes', 'page': 2, 'excerpt': 'A node has two parts.'}
+        memory.save_turn('college', 'student', chat_id, 'What is a node?', 'It has two parts [1].', [source])
+        sign_in(client, viewer)
+        return source, client.get(f'/api/conversations/{chat_id}/messages').json()['messages']
+    return load
+
+
+def test_a_reopened_chat_shows_its_sources(reopened):
+    source, messages = reopened({})
+    assert [(m['role'], m['sources']) for m in messages] == [('user', []), ('assistant', [source])]
+
+
+@pytest.mark.parametrize('change', [None, {'status': 'retired'}, {'allowed_groups': AUDIENCES['teachers']}, {'tenant_id': 'another-college'}],
+                         ids=['deleted', 'being deleted', 'not readable', 'another tenant'])
+def test_a_reopened_chat_hides_excerpts_the_user_may_no_longer_read(reopened, change):
+    _, messages = reopened(change)
+    assert messages[1]['content'] and messages[1]['sources'] == [
+        {'index': 1, 'document_id': 'doc-1', 'title': 'Notes', 'page': 2, 'excerpt': '', 'unavailable': True}]
+
+
+def test_nobody_else_can_reopen_the_chat(reopened):
+    assert reopened({}, viewer='teacher')[1] == []
+
+
+def test_saved_sources_are_not_sent_to_the_model(monkeypatch):
+    conn = FakeConn()
+    monkeypatch.setattr(memory, 'connection', lambda: conn)
+    memory.history('college', 'student', '00000000-0000-0000-0000-000000000000')
+    assert 'sources' not in conn.calls[0][0]
+
+
 def test_cohere_embeds_questions_and_documents_differently(cloud, monkeypatch):
     monkeypatch.setattr(aws.settings(), 'bedrock_embed_model', 'cohere.embed-multilingual-v3')
     assert len(aws.embed('What is a linked list?', 'query')) == 1024
@@ -458,11 +522,11 @@ SECRETS = ['-----BEGIN OPENSSH PRIVATE KEY-----', 'AKIA' + 'ABCDEFGH12345678', '
 def stream(client, on_gemini, monkeypatch):
     """Ask on /api/chat/stream; returns (streamed text, final event). Saved turns are in stream.saved."""
     import app.main as main
-    saved = []
+    saved, saved_sources = [], []
     monkeypatch.setattr(main, 'connection', lambda: FakeConn())
     loaded = []
     monkeypatch.setattr(main, 'history', lambda *a: loaded.append(a[:2]) or [{'role': 'user', 'content': 'EARLIER QUESTION'}])
-    monkeypatch.setattr(main, 'save_turn', lambda *a: saved.append(a[-1]))
+    monkeypatch.setattr(main, 'save_turn', lambda *a: saved.append(a[4]) or saved_sources.append(a[5]))
 
     def ask(role, question='Explain the second law'):
         sign_in(client, role)
@@ -471,7 +535,7 @@ def stream(client, on_gemini, monkeypatch):
         *deltas, last = [json.loads(e.removeprefix('data: ')) for e in res.text.strip().split('\n\n')]
         assert all(d['type'] == 'delta' for d in deltas)
         return ''.join(d['text'] for d in deltas), last
-    ask.saved, ask.loaded, ask.gemini, ask.main = saved, loaded, on_gemini.gemini, main
+    ask.saved, ask.saved_sources, ask.loaded, ask.gemini, ask.main = saved, saved_sources, loaded, on_gemini.gemini, main
     return ask
 
 
@@ -486,6 +550,7 @@ def test_stream_shows_text_early_and_ends_with_the_full_answer(stream):
 def test_stream_applies_the_role_filter_and_tutor_prompt(stream):
     _, last = stream('student', 'What are the answers to the midterm?')
     assert [s['title'] for s in last['sources']] == ['Lecture 5 notes']
+    assert stream.saved_sources == [last['sources']]
     assert 'tutor' in stream.gemini.system
 
 
@@ -497,7 +562,7 @@ def test_stream_never_shows_a_secret(stream, size, secret):
     shown, last = stream('teacher')
     assert text.startswith(shown) and len(shown) <= text.index(secret)
     assert last['status'] == 'guardrail_blocked' and last['sources'] == [] and secret not in last['answer']
-    assert secret not in stream.saved[0]
+    assert secret not in stream.saved[0] and stream.saved_sources == [[]]
 
 
 def test_stream_uses_only_the_signed_in_users_history(stream):

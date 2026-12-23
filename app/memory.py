@@ -1,3 +1,4 @@
+import json
 import uuid
 from app.db import connection
 from app.config import settings
@@ -12,14 +13,22 @@ def history(tenant: str, user: str, conversation_id: uuid.UUID):
         ) recent ORDER BY id ASC""", (tenant,user,conversation_id,settings().memory_turns*2)).fetchall()
     return rows
 
-def save_turn(tenant: str, user: str, conversation_id: uuid.UUID, question: str, response: str):
+def save_turn(tenant: str, user: str, conversation_id: uuid.UUID, question: str, response: str, sources: list):
     with connection() as conn:
-        conn.execute("""INSERT INTO chat_messages(tenant_id,user_sub,conversation_id,role,content)
-                        VALUES (%s,%s,%s,'user',%s),(%s,%s,%s,'assistant',%s)""",
-                     (tenant,user,conversation_id,question,tenant,user,conversation_id,response))
+        conn.execute("""INSERT INTO chat_messages(tenant_id,user_sub,conversation_id,role,content,sources)
+                        VALUES (%s,%s,%s,'user',%s,'[]'),(%s,%s,%s,'assistant',%s,%s)""",
+                     (tenant,user,conversation_id,question,tenant,user,conversation_id,response,json.dumps(sources)))
 
-def list_messages(tenant: str, user: str, conversation_id: uuid.UUID):
+def list_messages(tenant: str, user: str, groups: tuple, conversation_id: uuid.UUID):
+    """A saved excerpt is only returned while its document still exists and this user may read it."""
     with connection() as conn:
-        return conn.execute("""SELECT role,content,created_at FROM chat_messages
+        rows = conn.execute("""SELECT role,content,sources,created_at FROM chat_messages
           WHERE tenant_id=%s AND user_sub=%s AND conversation_id=%s ORDER BY id ASC LIMIT 100""",
           (tenant,user,conversation_id)).fetchall()
+        sources = [s for row in rows for s in row['sources']]
+        readable = {row['id'] for row in conn.execute("""SELECT id::text AS id FROM documents
+          WHERE tenant_id=%s AND status='ready' AND (allowed_groups && %s::text[] OR owner_sub=%s) AND id::text=ANY(%s)""",
+          (tenant,list(groups),user,list({s['document_id'] for s in sources}))).fetchall()} if sources else set()
+    for s in sources:
+        if s['document_id'] not in readable: s.update(excerpt='', unavailable=True)
+    return rows

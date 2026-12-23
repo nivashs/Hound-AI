@@ -183,13 +183,13 @@ def take_turn(body:Ask,p:Principal,emit=None):
     prior=history(p.tenant,p.subject,conversation_id)
     with conversation(conversation_id,p.tenant,p.role):
         result=chat(p,body.question,prior,emit)
-    # Empty when it was stopped before any text was shown. Saving it now could land after the next question.
-    if result['answer']: save_turn(p.tenant,p.subject,conversation_id,body.question,result['answer'])
     if result.get('answer')=='The response was blocked by the sensitive-data output guardrail.':
         with connection() as conn:
             audit(conn,p.subject,p.tenant,'guardrail_output_blocked',{'conversation_id':str(conversation_id)})
         result['status']='guardrail_blocked'
         result['sources']=[]
+    # Empty when it was stopped before any text was shown. Saving it now could land after the next question.
+    if result['answer']: save_turn(p.tenant,p.subject,conversation_id,body.question,result['answer'],result['sources'])
     return {**result,'conversation_id':str(conversation_id)}
 
 @app.post('/api/chat')
@@ -206,7 +206,7 @@ def ask_stream(body:Ask,p:Principal=Depends(principal)):
 
 @app.get('/api/conversations/{conversation_id}/messages')
 def conversation_messages(conversation_id:uuid.UUID,p:Principal=Depends(principal)):
-    return {'conversation_id':str(conversation_id),'messages':list_messages(p.tenant,p.subject,conversation_id)}
+    return {'conversation_id':str(conversation_id),'messages':list_messages(p.tenant,p.subject,p.groups,conversation_id)}
 
 @app.post('/api/feedback')
 def feedback(body:Feedback,p:Principal=Depends(principal)):
