@@ -40,7 +40,7 @@ function sourceList(sources){
   const items=new Map(sources.map(s=>{
     const d=el('details','source'),title=el('summary');
     title.append(el('span','source-no',s.index),el('span','source-title',s.title),el('span','source-page',`page ${s.page}`));
-    d.append(title,el('p','',s.excerpt+(s.excerpt.length>=320?'…':'')));root.append(d);return [s.index,d]}));
+    d.append(title,el('p','',s.unavailable?'This document is no longer available.':s.excerpt+(s.excerpt.length>=320?'…':'')));root.append(d);return [s.index,d]}));
   return {root,reveal(n){const d=items.get(n);root.open=d.open=true;d.scrollIntoView({block:'nearest',behavior:motion()});d.querySelector('summary').focus({preventScroll:true})}};
 }
 
@@ -131,12 +131,12 @@ $('newChat').onclick=()=>{
   const old=waiting;waiting=null;old?.abort();$('messages').removeAttribute('aria-busy');conversationId=crypto.randomUUID();sessionStorage.setItem('hound_conversation_id',conversationId);
   $('messages').replaceChildren();refreshSend();box.focus()};
 
-// After a reload, show the conversation the server still remembers. Sources are not stored, so old answers have none.
+// After a reload, show the conversation the server still remembers.
 async function restore(){
   const id=conversationId;
   try{const {messages}=await api(`/api/conversations/${id}/messages`);
     if(id!==conversationId||$('messages').childElementCount)return;
-    messages.forEach(m=>m.role==='user'?addMessage('user',m.content):addAnswer(m.content));
+    messages.forEach(m=>m.role==='user'?addMessage('user',m.content):addAnswer(m.content,m.sources));
     scroller.scrollTop=scroller.scrollHeight;
   }catch(e){toast('Could not load the earlier messages')}
 }
