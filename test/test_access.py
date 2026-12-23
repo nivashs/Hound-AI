@@ -284,6 +284,106 @@ def test_chat_and_embeddings_switch_independently(cloud, monkeypatch):
     assert cloud.index.namespace == 'tenant-college' and 'Answer directly' in fake.system
 
 
+# --- Deleting documents: who may, and what is left when a step fails ---------------------
+DOC = '11111111-1111-1111-1111-111111111111'
+
+
+@pytest.fixture
+def library(client, monkeypatch):
+    """One document owned by 'teacher', with chunks from both embedding providers and a neighbour's chunk."""
+    import app.main as main
+    lib = SimpleNamespace(row={'title': 'notes.pdf', 'owner_sub': 'teacher', 's3_key': 'tenants/college/incoming/x/v1.pdf',
+                               'busy': False, 'status': 'ready'},
+                          chunks={'tenant-college': {f'{DOC}:1:0'}, 'tenant-college-gemini': {f'{DOC}:1:0', f'{DOC}:1:1', 'other:1:0'}},
+                          files={'tenants/college/incoming/x/v1.pdf'}, audits=[], broken=None)
+
+    class Conn(FakeConn):
+        def execute(self, sql, params=()):
+            found = lib.row if DOC in map(str, params) or 'allowed_groups &&' in sql else None
+            if sql.startswith('UPDATE documents'): lib.row['status'] = 'retired'
+            if sql.startswith('DELETE FROM documents'): lib.row = None
+            if 'audit_events' in sql: lib.audits.append(params[2])
+            return SimpleNamespace(fetchone=lambda: found, fetchall=lambda: [dict(found)] if found else [])
+
+    class Index:
+        def list(self, prefix, namespace):
+            if lib.broken == 'pinecone': raise RuntimeError('pinecone host and key details')
+            yield sorted(i for i in lib.chunks[namespace] if i.startswith(prefix))
+        def delete(self, ids, namespace): lib.chunks[namespace] -= set(ids)
+
+    def delete_object(Bucket, Key):
+        if lib.broken == 's3': raise RuntimeError('AccessDenied for some-arn')
+        lib.files.discard(Key)
+    monkeypatch.setattr(main, 'connection', lambda: Conn())
+    monkeypatch.setattr(vector, 'index', lambda: Index())
+    monkeypatch.setattr(main, 'client', lambda service: SimpleNamespace(delete_object=delete_object))
+    lib.delete = lambda doc=DOC: client.delete(f'/api/documents/{doc}')
+    lib.client = client
+    return lib
+
+
+def assert_untouched(lib):
+    assert lib.row['status'] == 'ready' and lib.files and len(lib.chunks['tenant-college-gemini']) == 3 and not lib.audits
+
+
+@pytest.mark.parametrize('who', ['teacher', 'admin'])
+def test_delete_removes_chunks_file_and_record(library, who):
+    sign_in(library.client, who)
+    assert library.delete().json() == {'deleted': True}
+    assert library.row is None and not library.files and library.audits == ['document_deleted']
+    assert library.chunks == {'tenant-college': set(), 'tenant-college-gemini': {'other:1:0'}}
+
+
+def test_students_and_signed_out_visitors_cannot_delete(library):
+    assert library.delete().status_code == 401
+    sign_in(library.client, 'student')
+    assert library.delete().status_code == 403
+    assert_untouched(library)
+
+
+def test_teachers_cannot_delete_someone_elses_document(library):
+    library.row['owner_sub'] = 'another-teacher'
+    sign_in(library.client, 'teacher')
+    assert library.client.get('/api/documents').json()['documents'][0]['can_delete'] is False
+    assert library.delete().status_code == 403
+    assert_untouched(library)
+
+
+def test_one_click_teachers_cannot_delete(library, monkeypatch):
+    monkeypatch.setattr(settings(), 'demo_login_roles', 'student,teacher')
+    assert library.client.post('/auth/demo/teacher').status_code == 200
+    assert library.client.get('/api/documents').json()['documents'][0]['can_delete'] is False
+    assert library.delete().status_code == 403
+    assert_untouched(library)
+    sign_in(library.client, 'teacher')  # the same account with its password
+    listed = library.client.get('/api/documents').json()['documents'][0]
+    assert listed['can_delete'] is True and 'owner_sub' not in listed
+
+
+def test_a_document_being_processed_cannot_be_deleted(library):
+    library.row['busy'] = True
+    sign_in(library.client, 'admin')
+    assert library.delete().status_code == 409
+    assert_untouched(library)
+
+
+def test_unknown_documents_are_not_found(library):
+    sign_in(library.client, 'admin')
+    assert library.delete('22222222-2222-2222-2222-222222222222').status_code == 404
+
+
+@pytest.mark.parametrize('step', ['pinecone', 's3'])
+def test_a_failed_delete_can_be_finished_later(library, step):
+    sign_in(library.client, 'teacher')
+    library.broken = step
+    res = library.delete()
+    assert res.status_code == 502 and 'pinecone' not in res.text and 'arn' not in res.text
+    assert library.row['status'] == 'retired' and not library.audits
+    library.broken = None
+    assert library.delete().status_code == 200
+    assert library.row is None and not library.files and library.chunks['tenant-college-gemini'] == {'other:1:0'}
+
+
 # --- Streaming: the same rules as /api/chat, shown while the answer is written ------------
 # Made up; one per SENSITIVE_OUTPUT pattern, the first is the longest text any of them needs.
 SECRETS = ['-----BEGIN OPENSSH PRIVATE KEY-----', 'AKIA' + 'ABCDEFGH12345678', 'aws_secret_access_key = abc123', 'password: "correct-horse-1"']

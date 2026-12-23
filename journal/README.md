@@ -12,7 +12,7 @@ A dated log of what was done on Hound-AI, why, and what's still open, so a perso
 
 | Date | Summary |
 |---|---|
-| [2026-12-23](2026-12-23.md) | Chat redesign: full-height scrolling, streaming answers with Stop, clickable citations |
+| [2026-12-23](2026-12-23.md) | Chat redesign: full-height scrolling, streaming answers with Stop, clickable citations; document delete |
 | [2026-12-21](2026-12-21.md) | One-click demo sign-in for student and teacher (`DEMO_LOGIN_ROLES`), Cloudflare rate limit extended |
 | [2026-12-17](2026-12-17.md) | Bedrock quota approved and Cohere subscribed; tunnel token rotation runbook |
 | [2026-12-12](2026-12-12.md) | AWS Singapore setup, Gemini provider switch, ingestion fixes, first production deploy with IAM roles, `hound.nivash.xyz` behind a Cloudflare Tunnel |
