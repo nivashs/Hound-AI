@@ -1,4 +1,7 @@
 from app.observability import trace
+import re
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from typing import TypedDict,Any
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph import StateGraph,START,END
@@ -21,13 +24,37 @@ class State(TypedDict,total=False):
 def guard(s): return {'question':check_input(s['question'])}
 
 
+# Where a second question starts: after a question mark, or at 'and' followed by a question word.
+NEXT_QUESTION=re.compile(r'\?\s+(?:and\s+)?|,?\s+and\s+(?=(?:what|when|where|which|who|why|how|can|could|do|does|did|is|are|will|would|should|may)\b)',re.I)
+
+
+def searches(question,query):
+    """The texts to search for: the whole query, and each part of a question that asks several things. One search for
+    two unrelated things finds passages that are a little like both, and can miss the best one for either."""
+    parts=[x.strip(' ?.') for x in NEXT_QUESTION.split(question)]
+    parts=[x for x in parts if len(x.split())>=3][:3]
+    return [query,*parts] if len(parts)>1 else [query]
+
+
+def merge(results,limit):
+    """Take the best of each search in turn, without repeats, until there are enough passages."""
+    found={}
+    for rank in range(max(map(len,results),default=0)):
+        for hits in results:
+            if rank<len(hits): found.setdefault(hits[rank]['id'],hits[rank])
+    return list(found.values())[:limit]
+
+
 def retrieve(s):
     p=s['principal']
     # Include the most recent user question for short follow-ups such as 'summarize that'.
     prior_questions=[m['content'] for m in s.get('history',[]) if m['role']=='user']
     query=(prior_questions[-1]+'\nFollow-up: '+s['question']) if prior_questions else s['question']
-    hits=search(p.tenant,embed(query,'query'),p.groups,p.subject)
-    hits=[h for h in hits if h['score']>=settings().min_relevance]
+    def find(text): return [h for h in search(p.tenant,embed(text,'query'),p.groups,p.subject) if h['score']>=settings().min_relevance]
+    texts=searches(s['question'],query)
+    # At the same time, each in a copy of this context so that LangSmith keeps them in one trace.
+    with ThreadPoolExecutor(len(texts)) as pool: results=[f.result() for f in [pool.submit(copy_context().run,find,t) for t in texts]]
+    hits=merge(results,settings().search_limit)
     sources=[{'index':i+1,'document_id':h['metadata'].get('document_id',''),'title':h['metadata'].get('title',''), 'page':h['metadata'].get('page',1),'excerpt':h['metadata'].get('text','')[:320]} for i,h in enumerate(hits)]
     return {'passages':hits,'sources':sources}
 

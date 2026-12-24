@@ -19,7 +19,7 @@ What makes it different from a plain chatbot over your files:
 - **Students can't reach teacher-only material.** Answer keys are filtered out of the search itself, so the AI model never sees them when a student asks.
 - **Answers depend on your role.** Students are guided through homework. Teachers get direct answers.
 - **Every answer cites its sources**, down to the page.
-- **Quality is measured.** 55 test questions check that answers are correct, cited and free of leaks.
+- **Quality is measured.** 58 test questions check that answers are correct, cited and free of leaks.
 
 Built with FastAPI, LangGraph, Pinecone, PostgreSQL and a choice of Google Gemini or Amazon Bedrock, and deployed to AWS through GitHub Actions. It is a portfolio project, not a production system: see [Limitations](#limitations).
 
@@ -164,7 +164,7 @@ They need no cloud accounts and run before every deployment. Among other things,
 
 ### Answer quality
 
-[`evals/questions.json`](evals/questions.json) holds 55 questions about the sample documents, with rules for a right answer. They include questions that need two documents, long conversations, typos, attacks, and students trying to get homework answers. Run them after changing a prompt, a model or a search setting:
+[`evals/questions.json`](evals/questions.json) holds 58 questions about the sample documents, with rules for a right answer. They include questions that need two documents, long conversations, typos, attacks, and students trying to get homework answers. Run them after changing a prompt, a model or a search setting:
 
 ```bash
 python evals/run.py --repeat 3
@@ -172,7 +172,7 @@ python evals/run.py --repeat 3
 
 This asks the real models in your `.env`, so upload the sample documents first. Three passes take about a minute. The script prints a score for each group and every failed check.
 
-To keep a run and compare it with others in LangSmith, add `--record` and a name, such as `--record shorter-prompt`. That uses one trace per answer, 165 for three passes, which counts towards LangSmith's monthly limit.
+To keep a run and compare it with others in LangSmith, add `--record` and a name, such as `--record shorter-prompt`. That uses one trace per answer, 174 for three passes, which counts towards LangSmith's monthly limit.
 
 | Check | Passes when |
 | --- | --- |
