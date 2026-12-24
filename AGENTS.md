@@ -39,11 +39,12 @@ app/
   vector.py         Pinecone index creation, upsert, search, delete (tenant namespaces + ACL filter)
   db.py             connection() context manager (new psycopg connection each call) and audit() helper
   memory.py         Chat history load/save, private to each user (chat_messages.user_sub)
+  viewer.py         Opening a document: short-lived S3 links, and Word/Markdown/text content for templates/document.html
   guardrails.py     Deterministic regex input/output checks; release() scans an answer while it streams
   streaming.py      Server-sent events: runs a chat turn in a thread and sends its pieces to the browser
   observability.py  LangSmith helpers: trace(), conversation(), record_llm(), flush()
   config.py         pydantic-settings; reads .env
-  templates/, static/  Dashboard and login UI. js/app.js: shell, documents, approvals, metrics; js/chat.js: the chat;
+  templates/, static/  Dashboard and login UI. js/app.js: shell, documents, approvals, metrics; js/docs.js: the Documents page; js/chat.js: the chat;
                     js/markdown.js: renders model answers as DOM nodes (never innerHTML)
 worker/ingest.py    Parse PDF/DOCX/TXT/MD → chunk → embed → upsert → mark document ready
 infra/schema.sql    Tables: documents, chat_messages, approvals, feedback, audit_events, users
@@ -119,6 +120,7 @@ After changing a prompt, model, chunking or `MIN_RELEVANCE`, also run `python ev
 - Access control is enforced by data filters, not prompts: document visibility comes from `allowed_groups` in Postgres and Pinecone. Role prompts only shape how allowed documents are used. Chat history queries filter on `user_sub` as well as `tenant_id`. Each answer's sources are saved in `chat_messages.sources`; `memory.list_messages` blanks the excerpt of any document that is deleted or that the user may not read, so never return that column directly.
 - The audience is fixed at upload. Changing it would need every chunk's Pinecone metadata updated too, so it is not supported; delete and re-upload instead.
 - **Deleting documents:** `DELETE /api/documents/{id}` marks the row `retired`, then removes the Pinecone chunks (every provider's namespace), the S3 file and last the row, so a failed delete stays listed and can be repeated. `Principal.may_delete()` decides who may: admins, and teachers for their own uploads. One-click sign-ins may not, because every visitor to the live site shares the teacher account that owns the sample documents. Chunk ids must keep starting with `<document id>:`. A `pending` or `processing` upload under 15 minutes old can't be deleted; if an older one is still running, `worker/ingest.py` sees the row is gone or `retired` and removes its own chunks, so keep the `AND status='processing'` on its final updates.
+- **Opening documents:** `GET /documents/{id}` is the only way to a file. It applies the same tenant and role filter as the list, and only then creates a 60-second S3 link or renders the text. Never return `s3_key` or a file link from any other route, and keep document text escaped in `document.html`.
 - **Streaming:** `/api/chat` and `/api/chat/stream` share `screen()` and `take_turn()` in `main.py`, so both apply the same checks and role filter. Streamed text must go through `guardrails.release()`, which keeps back the last `HOLD_BACK` characters so a secret is recognised before any of it is shown. If you add a `SENSITIVE_OUTPUT` pattern that needs more text than that to match, raise `HOLD_BACK`.
 - Record security-relevant events with `db.audit()` (blocked input/output, approval requests and decisions, uploads).
 - Use parameterised SQL (`%s` placeholders). Never build SQL with string formatting.
