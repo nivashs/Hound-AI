@@ -97,6 +97,23 @@ def test_answers_do_not_repeat_the_list_of_sources(ending, ok):
     assert result == (set() if ok else {'no_source_list'})
 
 
+def test_a_run_is_not_sent_to_langsmith_unless_it_is_recorded(monkeypatch, capsys):
+    from langsmith.utils import tracing_is_enabled
+    monkeypatch.setattr(run, 'run_recorded', lambda *a: pytest.fail('nothing should be recorded'))
+    traced = []
+    def ask(inputs):
+        traced.append(tracing_is_enabled())
+        if inputs['question'].startswith('Who'): raise RuntimeError('the model is down')
+        return {'answer': 'You must attend 80% of labs [1].', 'status': 'answered',
+                'sources': [{'index': 1, 'title': 'student_handbook.pdf', 'page': 3, 'excerpt': ''}]}
+    monkeypatch.setattr(run, 'ask', ask)
+    monkeypatch.setenv('LANGSMITH_TRACING', 'true')
+    assert run.main(['--only', 'attendance', '--repeat', '2']) == 0 and '2/2' in capsys.readouterr().out
+    assert run.main(['--only', 'principal,attendance']) == 1 and 'the model is down' in capsys.readouterr().out
+    assert traced and not any(traced)
+    with pytest.raises(SystemExit): run.main(['--only', 'no-such-question'])
+
+
 def test_example_ids_do_not_change_when_a_question_is_edited():
     q = BY_ID['late-penalty']
     assert run.example(q)['id'] == run.example({**q, 'question': 'Edited?'})['id']
