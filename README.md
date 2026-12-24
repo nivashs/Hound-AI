@@ -6,7 +6,9 @@
 
 **Permission-aware retrieval · Teacher and student roles · Guardrails · Human review · Observability · CI/CD**
 
-[Overview](#overview) · [Architecture](#architecture) · [Quick Start](#quick-start) · [CI/CD Deployment](#cicd-deployment-to-aws) · [API](#api-reference) · [Security](#security-and-production-readiness)
+**[Try the live demo](https://hound.nivash.xyz)**: sign in as a student or teacher with one click
+
+[Overview](#overview) · [Screenshots](#screenshots) · [Architecture](#architecture) · [Quick Start](#quick-start) · [CI/CD Deployment](#cicd-deployment-to-aws) · [API](#api-reference) · [Security](#security-and-production-readiness)
 
 </div>
 
@@ -19,6 +21,31 @@
 The project demonstrates how to connect sign-in and role-based file access, document ingestion, grounded question answering, safety checks, human-in-the-loop (HITL) review, operational auditing, and observability into one AI application. It also includes a deployment approach using **Docker, Amazon ECR, Amazon EC2, and GitHub Actions with a self-hosted runner**.
 
 > **Project status:** Teaching/reference implementation. It is **not production-secure as shipped**: sign-in uses seeded demo accounts rather than a real identity provider, approval decisions do not automatically execute destructive operations, and production-grade availability and rollback controls must be added separately.
+
+## Screenshots
+
+**Same question, different role.** A student is guided through the method. A teacher gets the answer, from an answer key that students can't see.
+
+| Student | Teacher |
+| --- | --- |
+| ![A student asks for a worksheet answer. The assistant declines to give it and walks through the method instead.](docs/screenshots/student-tutor.png) | ![A teacher asks the same question and gets the final answer, with a citation.](docs/screenshots/teacher-direct.png) |
+
+**Answers cite their sources.** Clicking a citation number opens the passage it came from.
+
+![An answer about the late submission policy, with the cited handbook passage open below it.](docs/screenshots/chat-sources.png)
+
+<details>
+<summary><b>More: document library and sign-in</b></summary>
+
+Teachers choose who can read each document when they upload it.
+
+![The document library, where each file is marked Everyone or Teachers only.](docs/screenshots/documents.png)
+
+![The sign-in page, with one-click demo accounts.](docs/screenshots/login.png)
+
+</details>
+
+The screenshots are from the live demo, which uses Gemini for its answers and a fictional set of [sample documents](samples/README.md).
 
 ## Key Features
 
@@ -138,7 +165,7 @@ flowchart LR
 │   └── test_evals.py           # Tests of the answer-quality scoring
 ├── evals/                      # Answer-quality questions and scoring (LangSmith)
 ├── samples/                    # Fictional test documents and a role-based test script
-├── docs/                       # Setup and operational notes
+├── docs/                       # Setup notes, architecture diagram and screenshots
 ├── requirements.txt
 ├── requirements-dev.txt        # Adds pytest
 ├── Dockerfile

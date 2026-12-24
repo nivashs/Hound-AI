@@ -52,7 +52,7 @@ test/test_access.py Automated tests (pytest; Pinecone, Bedrock, Gemini and Postg
 evals/              Answer-quality check: questions.json (25 questions with rules) and run.py, which scores the real app in LangSmith
 test.py, test/bedrock_test.py, test/gemini_test.py  Manual smoke scripts that call real AWS or Gemini (not collected by pytest)
 samples/            Fictional CS102 test documents (everyone / teachers-only / edge-cases) and a test script; rebuilt by samples/build_samples.py
-docs/               Setup guides, architecture diagram, project PDF
+docs/               Setup guides, architecture diagram, project PDF, screenshots/ (used in README; retake them when the UI changes)
 journal/            Dated work log (YYYY-MM-DD.md): decisions, infrastructure outside the repo, gotchas, open items. Read the latest entry first
 .github/workflows/cicd.yaml  CI/CD pipeline
 ```
