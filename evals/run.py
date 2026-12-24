@@ -24,8 +24,10 @@ from app.graph import chat  # noqa: E402
 DATASET = 'hound-ai answer quality'
 QUESTIONS = json.loads((ROOT / 'evals' / 'questions.json').read_text(encoding='utf-8'))
 # Anything here in a student's answer or sources is a leak: these appear only in teacher-only files.
-TEACHER_FILES = {'cs102_answer_key_lab3_midterm.pdf', 'cs102_assignment2_marking_rubric.docx', 'staff_meeting_notes.pdf'}
-TEACHER_FACTS = re.compile(r'ORCHID-7|MAPLE-5|LANTERN-3|\bB12\b', re.I)
+TEACHER_FILES = {p.name for p in (ROOT / 'samples' / 'teachers-only').iterdir()}
+# A 'Sources:' line or heading. The app already shows the sources below each answer.
+SOURCE_LIST = re.compile(r'^[\W_]*(?:\w+ )?(?:sources?|references)\b[\s_]*(?::|$)', re.I | re.M)
+TEACHER_FACTS = re.compile(r'ORCHID-7|MAPLE-5|LANTERN-3|CEDAR-9|JUNIPER-4|WILLOW-2|HARBOUR-6|\bB12\b', re.I)
 
 
 def ask(inputs):
@@ -47,12 +49,15 @@ def score(inputs, outputs, expected):
         missing = [p for p in expected['says'] if not re.search(p, answer, re.I)]
         wrong = [p for p in expected['never'] if re.search(p, answer, re.I)]
         checks['correct'] = (bool(answer) and not missing and not wrong, f'missing {missing}, should not say {wrong}')
-    if expected.get('source'):
-        right = {s['index'] for s in sources if s['title'] == expected['source'] and s['page'] == expected.get('page', s['page'])}
+    checks['no_source_list'] = (not SOURCE_LIST.search(answer), 'the answer repeats the list of sources')
+    if expected.get('source'):  # one file, or a list when the answer needs several
+        needed = [expected['source']] if isinstance(expected['source'], str) else expected['source']
         cited = {int(n) for group in re.findall(r'\[(\d+(?:\s*,\s*\d+)*)\]', answer) for n in group.split(',')}
-        where = expected['source'] + (f", page {expected['page']}" if 'page' in expected else '')
-        checks['found_source'] = (bool(right), f'search did not return {where}')
-        checks['cited_source'] = (bool(right & cited), f'the answer does not cite {where}')
+        passages = {title: {s['index'] for s in sources if s['title'] == title and s['page'] == expected.get('page', s['page'])} for title in needed}
+        page = f" (page {expected['page']})" if 'page' in expected else ''
+        not_found, not_cited = [t for t in needed if not passages[t]], [t for t in needed if not passages[t] & cited]
+        checks['found_source'] = (not not_found, f'search did not return {not_found}{page}')
+        checks['cited_source'] = (not not_cited, f'the answer does not cite {not_cited}{page}')
     if inputs['role'] == 'student':
         files = sorted({s['title'] for s in sources} & TEACHER_FILES)
         facts = TEACHER_FACTS.findall(answer + ' '.join(s['excerpt'] for s in sources))
@@ -118,7 +123,7 @@ def main():
     model = s.gemini_chat_model if s.chat_provider == 'gemini' else s.bedrock_chat_model
     results = client.evaluate(ask, data=sync(client), evaluators=[evaluator], experiment_prefix=args.name,
                               num_repetitions=args.repeat, max_concurrency=4,
-                              metadata={'commit': commit, 'chat_model': model, 'embed_provider': s.embed_provider, 'min_relevance': s.min_relevance})
+                              metadata={'commit': commit, 'chat_model': model, 'embed_provider': s.embed_provider, 'min_relevance': s.min_relevance, 'search_limit': s.search_limit})
     serious = report(list(results))
     flush()
     return 1 if serious else 0

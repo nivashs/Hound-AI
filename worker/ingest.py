@@ -1,5 +1,6 @@
 import io
 import logging
+import re
 from pathlib import Path
 from docx import Document
 from pypdf import PdfReader
@@ -56,6 +57,12 @@ def chunks(text, size=1200, overlap=180):
 
 
 
+def searchable(title, part):
+    """The text that is embedded: the document's name, then the passage. Without the name, a passage from the middle
+    of a CS101 document looks the same as one from CS102."""
+    return re.sub(r'[_-]+',' ',Path(title).stem)+'\n'+part
+
+
 @trace("ingest_document")
 def process_s3_key(key):
     s=settings()
@@ -77,7 +84,7 @@ def process_s3_key(key):
         if not parts: raise IngestError('No text could be extracted. Scanned or image-only PDFs need OCR first; upload a PDF with selectable text.')
         for i,(page,part) in enumerate(parts):
             vectors.append({'id':f'{doc["id"]}:{doc["current_version"]}:{i}',
-                'values':embed(part),'metadata':{'document_id':str(doc['id']),
+                'values':embed(searchable(doc['title'],part)),'metadata':{'document_id':str(doc['id']),
                 'title':doc['title'],'page':page,'text':part,
                 'owner_sub':doc['owner_sub'],'allowed_groups':doc['allowed_groups']}})
         # Keep batches small; Pinecone metadata must fit the index's limits.

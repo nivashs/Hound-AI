@@ -1,6 +1,8 @@
-# Connect Neon PostgreSQL to VS Code with SQLTools
+# Browse the database from VS Code
 
-Optional: browse Hound-AI's tables (users, documents, chat_messages, approvals, audit_events) from VS Code.
+This optional guide connects the SQLTools extension to Neon, so you can look at Hound-AI's tables: `users`, `documents`, `chat_messages`, `approvals`, `feedback` and `audit_events`. To set up the database itself, see the [setup guide](setup.md#6-set-up-the-database).
+
+The live site and your computer may share one database. Take care when changing data.
 
 ## 1. Install the VS Code extensions
 

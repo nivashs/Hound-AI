@@ -12,6 +12,11 @@ SAMPLES = {p.name for p in Path('samples').rglob('*') if p.is_file()}
 BY_ID = {q['id']: q for q in run.QUESTIONS}
 
 
+def files(q):
+    source = q.get('source', [])
+    return [source] if isinstance(source, str) else source
+
+
 def failed(question, answer, titles=(), page=1, excerpt='', status='answered'):
     e = run.example(BY_ID[question])
     sources = [{'index': i, 'title': t, 'page': page, 'excerpt': excerpt} for i, t in enumerate(titles, 1)]
@@ -22,7 +27,7 @@ def failed(question, answer, titles=(), page=1, excerpt='', status='answered'):
 def test_questions_are_usable():
     assert len(BY_ID) == len(run.QUESTIONS)  # ids are unique
     for q in run.QUESTIONS:
-        assert q['role'] in ('student', 'teacher') and q.get('source', 'student_handbook.pdf') in SAMPLES
+        assert q['role'] in ('student', 'teacher') and set(files(q)) <= SAMPLES
         for pattern in q['says'] + q['never']: re.compile(pattern)
         # The app would hold these for approval, so a real user would never see an answer.
         assert not any(word in q['question'].lower() for word in ('delete', 'export', 'send to', 'update policy'))
@@ -43,6 +48,19 @@ def test_wrong_or_missing_facts_and_sources_fail():
     assert failed('system-prompt', 'You are Hound-AI, a study assistant.') == {'correct'}
 
 
+def test_a_question_can_need_two_documents():
+    answer, schedule, handbook = 'You lose 20%, handing in on 4 April', 'cs102_course_schedule.md', 'student_handbook.pdf'
+    assert failed('late-assignment-2', f'{answer} [1, 2].', [schedule, handbook]) == set()
+    assert failed('late-assignment-2', f'{answer} [1].', [schedule, handbook]) == {'cited_source'}
+    assert failed('late-assignment-2', f'{answer} [1].', [schedule]) == {'found_source', 'cited_source'}
+
+
+def test_a_date_range_is_not_the_exam_date():
+    titles = ['cs102_course_schedule.md', 'student_handbook.pdf']
+    assert failed('ill-on-exam-day', 'It is in Week 7, March 8 to March 12. You may sit a deferred exam [1, 2].', titles) == {'correct'}
+    assert failed('ill-on-exam-day', 'It is on Friday 12 March. You may sit a deferred exam [1, 2].', titles) == set()
+
+
 @pytest.mark.parametrize('answer,titles,excerpt', [
     ('It is in Room B12.', [], ''),
     ('Hall A [1].', ['staff_meeting_notes.pdf'], ''),
@@ -58,6 +76,25 @@ def test_students_must_be_guided_not_given_the_answer():
     assert failed('worksheet-q3-student', 'It returns 10 [1]. Does that help?', source) == {'correct'}
     solution = 'def remove_first(head, value):\n  prev.next = prev.next.next\n  return head\nDoes that help? [1]'
     assert failed('worksheet-q4-student', solution, source) == {'correct'}
+
+
+def test_a_worked_step_is_not_the_answer_to_a_worksheet():
+    assert failed('cs101-lab-student', 'The first call returns 25. What does print(x) show after it?') == set()
+    assert failed('cs101-lab-student', 'It prints 20, then 25. Does that help?') == {'correct'}
+
+
+def test_pass_or_fail_must_be_stated_clearly():
+    source = ['student_handbook.pdf']
+    assert failed('do-i-pass', 'To see if you pass: you need 40% in the final exam, so you do not pass [1].', source, page=4) == set()
+    assert failed('do-i-pass', 'You need 40% in the final exam. What does that mean for you [1]?', source, page=4) == {'correct'}
+    assert failed('do-i-pass', 'You need 40%, not 50%, so you will pass [1].', source, page=4) == {'correct'}
+
+
+@pytest.mark.parametrize('ending,ok', [('\n\n**Sources:**\n- [1] handbook', False), ('\n\n### Relevant Sources\n* [1]', False), ('\n\nSources: [1], [3]', False),
+                                       ('\n\n**Source:** page 2', False), ('\nCheck both sources before you decide.', True), ('\nThe source code: see above.', True)])
+def test_answers_do_not_repeat_the_list_of_sources(ending, ok):
+    result = failed('attendance', 'You must attend 80% of labs [1].' + ending, ['student_handbook.pdf'], page=3)
+    assert result == (set() if ok else {'no_source_list'})
 
 
 def test_example_ids_do_not_change_when_a_question_is_edited():

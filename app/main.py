@@ -2,7 +2,7 @@ import logging
 import re
 import uuid
 from pathlib import Path
-from fastapi import FastAPI, Depends, HTTPException, Request
+from fastapi import FastAPI, Depends, HTTPException, Query, Request
 from typing import Literal
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from starlette.middleware.sessions import SessionMiddleware
@@ -20,6 +20,7 @@ from app.streaming import events
 from app.guardrails import check_input, classify_input
 from app.memory import history, save_turn, list_messages
 from app.vector import delete_document
+from app import viewer
 from worker.ingest import IngestError, process_s3_key
 
 initialize()
@@ -62,7 +63,7 @@ class Feedback(BaseModel):
 def home(request:Request):
     user=request.session.get('user')
     if not user: return RedirectResponse('/login',303)
-    return templates.TemplateResponse('index.html',{'request':request,'user':user})
+    return templates.TemplateResponse('index.html',{'request':request,'user':user,'can_upload':principal(request).may_upload})
 
 @app.get('/login',response_class=HTMLResponse)
 def login_page(request:Request):
@@ -86,8 +87,12 @@ def ready():
 
 
 
+def uploader(p:Principal=Depends(require('teacher','admin'))):
+    if not p.may_upload: raise HTTPException(403,'The one-click demo account cannot upload. Sign in with the password to add documents.')
+    return p
+
 @app.post('/api/documents/uploads')
-def create_upload(body:Upload,p:Principal=Depends(require('teacher','admin'))):
+def create_upload(body:Upload,p:Principal=Depends(uploader)):
     suffix=Path(body.filename).suffix.lower()
     if suffix not in {'.pdf','.docx','.txt','.md'}:
         raise HTTPException(400,'Allowed types: PDF, DOCX, TXT, MD')
@@ -109,7 +114,7 @@ class CompleteUpload(BaseModel):
     document_id:uuid.UUID
 
 @app.post('/api/documents/complete')
-def complete_upload(body:CompleteUpload,p:Principal=Depends(require('teacher','admin'))):
+def complete_upload(body:CompleteUpload,p:Principal=Depends(uploader)):
     with connection() as conn:
         row=conn.execute("""SELECT s3_key,status FROM documents WHERE id=%s AND tenant_id=%s""",
                          (body.document_id,p.tenant)).fetchone()
@@ -128,13 +133,35 @@ def complete_upload(body:CompleteUpload,p:Principal=Depends(require('teacher','a
 
 
 @app.get('/api/documents')
-def documents(p:Principal=Depends(principal)):
+def documents(page:int=Query(1,ge=1),size:int=Query(10,ge=1,le=100),q:str=Query('',max_length=100),p:Principal=Depends(principal)):
+    """One page of the documents this role may read, newest first; q matches part of the name."""
+    mine=(p.tenant,list(p.groups),p.subject,q.strip().lower())
     with connection() as conn:
+        total=conn.execute('''SELECT count(*) AS total FROM documents
+            WHERE tenant_id=%s AND (allowed_groups && %s::text[] OR owner_sub=%s) AND position(%s in lower(title))>0''',mine).fetchone()['total']
+        page=min(page,max(1,-(-total//size)))  # the last page, if documents were deleted meanwhile
         rows=conn.execute('''SELECT id,title,status,current_version,created_at,allowed_groups,owner_sub FROM documents
-            WHERE tenant_id=%s AND (allowed_groups && %s::text[] OR owner_sub=%s)
-            ORDER BY created_at DESC LIMIT 100''',(p.tenant,list(p.groups),p.subject)).fetchall()
+            WHERE tenant_id=%s AND (allowed_groups && %s::text[] OR owner_sub=%s) AND position(%s in lower(title))>0
+            ORDER BY created_at DESC,id LIMIT %s OFFSET %s''',(*mine,size,(page-1)*size)).fetchall()
     for row in rows: row['can_delete']=p.may_delete(row.pop('owner_sub'))
-    return {'documents':rows}
+    return {'documents':rows,'total':total,'page':page}
+
+@app.get('/documents/{document_id}',response_class=HTMLResponse)
+def open_document(request:Request,document_id:uuid.UUID,download:bool=False):
+    """Show or download a document, if this role may read it."""
+    if not request.session.get('user'): return RedirectResponse('/login',303)
+    p=principal(request)
+    def page(status=200,**values): return templates.TemplateResponse(request,'document.html',values,status_code=status,headers={'Cache-Control':'no-store'})
+    with connection() as conn:
+        doc=conn.execute('''SELECT title,s3_key FROM documents
+            WHERE tenant_id=%s AND (allowed_groups && %s::text[] OR owner_sub=%s) AND id=%s AND status IN ('ready','failed')''',
+            (p.tenant,list(p.groups),p.subject,document_id)).fetchone()
+    if not doc: return page(404,title='Document not found',message='It may have been deleted, or your role may not have access to it.')
+    if download or doc['s3_key'].endswith('.pdf'): return RedirectResponse(viewer.link(doc,download),303)
+    try: return page(title=doc['title'],parts=viewer.content(doc),can_download=True)
+    except Exception:
+        log.exception('Showing document %s failed',document_id)
+        return page(502,title=doc['title'],message='This document could not be shown. Try downloading it.',can_download=True)
 
 @app.delete('/api/documents/{document_id}')
 def remove_document(document_id:uuid.UUID,p:Principal=Depends(require('teacher','admin'))):

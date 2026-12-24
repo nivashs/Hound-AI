@@ -53,7 +53,7 @@ class FakeIndex:
     chunks = CHUNKS
 
     def query(self, vector, top_k, include_metadata, namespace, filter):
-        self.namespace, self.filter = namespace, filter
+        self.namespace, self.filter, self.top_k = namespace, filter, top_k
         return SimpleNamespace(matches=[SimpleNamespace(id=c['id'], score=0.9, metadata=c['metadata'])
                                         for c in self.chunks if passes(c['metadata'], filter)])
 
@@ -105,8 +105,15 @@ def test_student_with_only_teacher_material_gets_no_evidence(cloud):
 def test_role_specific_prompts(cloud):
     chat(person('student'), 'Explain the second law')
     assert 'tutor' in cloud.bedrock.system and 'do not give final answers' in cloud.bedrock.system
+    assert 'direct answers to questions about policies' in cloud.bedrock.system
     chat(person('teacher'), 'Explain the second law')
     assert 'Answer directly' in cloud.bedrock.system
+
+
+def test_the_number_of_passages_comes_from_the_settings(cloud, monkeypatch):
+    monkeypatch.setattr(settings(), 'search_limit', 3)
+    chat(person('student'), 'Explain the second law')
+    assert cloud.index.top_k == 3
 
 
 def test_audiences_map_to_allowed_groups():
@@ -241,6 +248,10 @@ class ChatTable(FakeConn):
         elif 'FROM chat_messages' in sql:
             rows = [{'role': m['role'], 'content': m['content'], 'sources': [dict(s) for s in m['sources']]}
                     for m in self.messages if m['key'] == (*params[:2], str(params[2]))]
+            # Order, cut and reorder the rows the way the SQL says.
+            first, *then = re.findall(r'ORDER BY id (ASC|DESC)', sql)
+            rows = (rows[::-1] if first == 'DESC' else rows)[:int(re.search(r'LIMIT (\d+)', sql)[1])]
+            if then and then != [first]: rows = rows[::-1]
         elif 'FROM documents' in sql:
             tenant, groups, user, ids = params
             rows = [{'id': d['id']} for d in self.docs if d['id'] in ids
@@ -276,6 +287,14 @@ def test_a_reopened_chat_hides_excerpts_the_user_may_no_longer_read(reopened, ch
     _, messages = reopened(change)
     assert messages[1]['content'] and messages[1]['sources'] == [
         {'index': 1, 'document_id': 'doc-1', 'title': 'Notes', 'page': 2, 'excerpt': '', 'unavailable': True}]
+
+
+def test_a_long_chat_reopens_with_its_newest_messages_in_order(monkeypatch):
+    table, chat_id = ChatTable([]), '00000000-0000-0000-0000-000000000001'
+    monkeypatch.setattr(memory, 'connection', lambda: table)
+    for i in range(60): memory.save_turn('college', 'student', chat_id, f'question {i}', f'answer {i}', [])
+    shown = [m['content'] for m in memory.list_messages('college', 'student', ('student',), chat_id)]
+    assert shown == [f'{kind} {i}' for i in range(10, 60) for kind in ('question', 'answer')]
 
 
 def test_nobody_else_can_reopen_the_chat(reopened):
@@ -358,7 +377,7 @@ KEY = f'tenants/college/incoming/{DOC}/v1.txt'
 
 
 class Library:
-    """One document in a small in-memory Postgres, Pinecone and S3. It follows the SQL it is sent, so a wrong
+    """One document (and self.others) in a small in-memory Postgres, Pinecone and S3. It follows the SQL it is sent, so a wrong
     status, tenant or time limit in a query changes the outcome."""
     def __init__(self):
         self.now, self.audits, self.broken = datetime.now(), [], None
@@ -366,7 +385,7 @@ class Library:
                     's3_key': KEY, 'allowed_groups': AUDIENCES['everyone'], 'current_version': 1,
                     'created_at': self.now - timedelta(hours=1)}
         self.chunks = {'tenant-college': {f'{DOC}:1:0': {}}, 'tenant-college-gemini': {f'{DOC}:1:0': {}, f'{DOC}:1:1': {}, 'other:1:0': {}}}
-        self.files = {KEY: b'The launch word is pineapple.'}
+        self.files, self.others, self.links = {KEY: b'The launch word is pineapple.'}, [], []
 
     def __enter__(self): return self
     def __exit__(self, *a): return False
@@ -375,7 +394,8 @@ class Library:
         params, doc = [str(p) if isinstance(p, uuid.UUID) else p for p in params], self.doc
         if 'audit_events' in sql:
             self.audits.append(params[2]); found = None
-        elif 'allowed_groups &&' in sql: found = doc
+        elif sql.startswith('INSERT'): found = None
+        elif 'allowed_groups &&' in sql: return self.readable(sql, *params)
         else:
             wanted = dict(zip(re.findall(r'(\w+)=%s', sql.split('WHERE')[1]), params))
             wanted.update(re.findall(r"AND (status)='(\w+)'", sql))
@@ -387,6 +407,16 @@ class Library:
         elif found and sql.startswith('DELETE'): self.doc = None
         return SimpleNamespace(fetchone=lambda: found and dict(found), fetchall=lambda: [dict(found)] if found else [])
 
+    def readable(self, sql, tenant, groups, user, value, *window):
+        docs = [d for d in (self.doc, *self.others) if d
+                and ('tenant_id=%s' not in sql or d['tenant_id'] == tenant)
+                and (set(groups) & set(d['allowed_groups']) or d['owner_sub'] == user)
+                and (value in d['title'].lower() if 'position(%s in lower(title))' in sql else d['id'] == value)
+                and ('status IN' not in sql or f"'{d['status']}'" in sql)]
+        if 'count(*)' in sql: docs = [{'total': len(docs)}]
+        elif window: docs = sorted(docs, key=lambda d: d['created_at'], reverse=True)[window[1]:][:window[0]]
+        return SimpleNamespace(fetchone=lambda: dict(docs[0]) if docs else None, fetchall=lambda: [dict(d) for d in docs])
+
     def list(self, prefix, namespace):
         if self.broken == 'pinecone': raise RuntimeError('pinecone host and key details')
         yield [i for i in self.chunks[namespace] if i.startswith(prefix)]
@@ -395,6 +425,8 @@ class Library:
     def upsert(self, vectors, namespace): self.chunks[namespace].update({v['id']: v['metadata'] for v in vectors})
 
     def get_object(self, Bucket, Key): return {'ContentLength': len(self.files[Key]), 'Body': io.BytesIO(self.files[Key])}
+    def generate_presigned_url(self, operation, Params, ExpiresIn):
+        self.links.append((operation, Params, ExpiresIn)); return 'https://bucket.example/signed'
     def delete_object(self, Bucket, Key):
         if self.broken == 's3': raise RuntimeError('AccessDenied for some-arn')
         self.files.pop(Key, None)
@@ -412,6 +444,7 @@ def library(client, monkeypatch):
     for module in (main, ingest):
         monkeypatch.setattr(module, 'connection', lambda: lib)
         monkeypatch.setattr(module, 'client', lambda service: lib)
+    monkeypatch.setattr(main.viewer, 'client', lambda service: lib)
     monkeypatch.setattr(vector, 'index', lambda: lib)
     monkeypatch.setattr(ingest, 'embed', lambda text: [0.1])
     return lib
@@ -505,12 +538,124 @@ def test_a_document_deleted_during_processing_is_never_searchable(library, monke
     assert library.doc is None if broken is None else library.doc['status'] == 'retired'
 
 
+def test_passages_are_embedded_with_the_name_of_their_document(library, monkeypatch):
+    library.doc.update(status='pending', title='cs101_course_outline.docx', s3_key=KEY)
+    library.chunks['tenant-college'].clear()
+    embedded, stored = [], []
+    monkeypatch.setattr(library.ingest, 'embed', lambda text: embedded.append(text) or [0.1])
+    monkeypatch.setattr(library, 'upsert', lambda vectors, namespace: stored.extend(vectors))
+    sign_in(library.client, 'teacher')
+    assert library.complete().json() == {'status': 'ready'}
+    assert embedded == ['cs101 course outline\nThe launch word is pineapple.']
+    assert [v['metadata']['text'] for v in stored] == ['The launch word is pineapple.']  # shown and cited without it
+
+
 def test_processing_still_ends_ready(library):
     library.doc.update(status='pending')
     library.chunks['tenant-college'].clear()
     sign_in(library.client, 'teacher')
     assert library.complete().json() == {'status': 'ready'}
     assert library.doc['status'] == 'ready' and list(library.chunks['tenant-college']) == [f'{DOC}:1:0']
+
+
+def test_one_click_teachers_cannot_upload(library, monkeypatch):
+    monkeypatch.setattr(settings(), 'demo_login_roles', 'student,teacher')
+    library.client.post('/auth/demo/teacher')
+    page = library.client.get('/').text
+    assert 'uploadForm' not in page and 'Uploading is off' in page and 'id="docs"' in page
+    library.doc['status'] = 'pending'
+    assert library.client.post('/api/documents/uploads', json={'filename': 'a.pdf'}).status_code == 403
+    assert library.complete().status_code == 403 and library.doc['status'] == 'pending' and not library.links
+    sign_in(library.client, 'teacher')  # the same account with its password
+    assert 'uploadForm' in library.client.get('/').text
+    assert library.client.post('/api/documents/uploads', json={'filename': 'a.pdf'}).status_code == 200
+
+
+# --- The documents list and opening a document --------------------------------------------
+def add_documents(lib, count):
+    lib.others = [{**lib.doc, 'id': str(uuid.UUID(int=i)), 'title': f'file {i}.pdf', 'created_at': lib.now - timedelta(days=i)} for i in range(1, count + 1)]
+
+
+def titles(client, **query):
+    page = client.get('/api/documents', params=query).json()
+    return [d['title'] for d in page['documents']], page['total'], page['page']
+
+
+def test_documents_come_in_pages_newest_first(library):
+    add_documents(library, 24)
+    sign_in(library.client, 'teacher')
+    first, total, _ = titles(library.client)
+    assert first == ['notes.txt'] + [f'file {i}.pdf' for i in range(1, 10)] and total == 25
+    assert titles(library.client, page=3) == ([f'file {i}.pdf' for i in range(20, 25)], 25, 3)
+    assert titles(library.client, page=9) == titles(library.client, page=3)  # past the end shows the last page
+    assert titles(library.client, q=' FILE 2') == (['file 2.pdf'] + [f'file {i}.pdf' for i in range(20, 25)], 6, 1)
+    assert titles(library.client, q='100%') == ([], 0, 1)
+    for bad in ({'page': 0}, {'size': 0}, {'size': 101}):
+        assert library.client.get('/api/documents', params=bad).status_code == 422
+
+
+def test_totals_and_search_do_not_reveal_teacher_only_documents(library):
+    add_documents(library, 3)
+    for d in library.others: d['allowed_groups'] = AUDIENCES['teachers']
+    sign_in(library.client, 'student')
+    assert titles(library.client) == (['notes.txt'], 1, 1) and titles(library.client, q='file') == ([], 0, 1)
+
+
+def open_it(lib, **query): return lib.client.get(f'/documents/{DOC}', params=query, follow_redirects=False)
+
+
+@pytest.mark.parametrize('change', [{'allowed_groups': AUDIENCES['teachers']}, {'tenant_id': 'another-college'}, {'status': 'retired'},
+                                    {'status': 'processing'}, {'status': 'pending'}], ids=lambda c: str(*c.values()))
+def test_a_document_the_role_may_not_read_cannot_be_opened(library, change):
+    library.doc.update(change)
+    sign_in(library.client, 'student')
+    for query in ({}, {'download': True}):
+        res = open_it(library, **query)
+        assert res.status_code == 404 and 'notes.txt' not in res.text and 'pineapple' not in res.text
+    assert not library.links
+
+
+def test_signed_out_visitors_are_sent_to_sign_in(library):
+    res = open_it(library)
+    assert res.status_code == 303 and res.headers['location'] == '/login' and not library.links
+
+
+def test_a_pdf_opens_from_a_short_lived_link(library):
+    library.doc.update(title='Wöche "1".pdf', s3_key=KEY.replace('.txt', '.pdf'), allowed_groups=AUDIENCES['teachers'])
+    sign_in(library.client, 'teacher')
+    for query, shown in (({}, 'inline'), ({'download': True}, 'attachment')):
+        res = open_it(library, **query)
+        operation, params, seconds = library.links.pop()
+        assert res.status_code == 303 and res.headers['location'] == 'https://bucket.example/signed'
+        assert operation == 'get_object' and params['Key'].endswith('.pdf') and seconds <= 60
+        assert params['ResponseContentType'] == 'application/pdf'
+        assert params['ResponseContentDisposition'] == f"{shown}; filename*=UTF-8''W%C3%B6che%20%221%22.pdf"
+
+
+def docx(*lines):
+    from docx import Document
+    out, doc = io.BytesIO(), Document()
+    doc.add_heading(lines[0]); doc.add_paragraph(lines[1]); doc.add_table(1, 2).rows[0].cells[1].text = lines[2]
+    doc.save(out); return out.getvalue()
+
+
+@pytest.mark.parametrize('suffix', ['.txt', '.md', '.docx'])
+def test_other_types_are_shown_as_text_never_as_live_html(library, suffix):
+    attack = '<script>alert(1)</script>'
+    key = KEY.replace('.txt', suffix)
+    library.doc.update(title=f'{attack}{suffix}', s3_key=key)
+    library.files[key] = docx('Heading', attack, 'In a table') if suffix == '.docx' else f'Heading {attack} In a table'.encode()
+    sign_in(library.client, 'student')
+    res = open_it(library)
+    assert res.status_code == 200 and res.headers['cache-control'] == 'no-store'
+    assert all(text in res.text for text in ('Heading', 'In a table', '&lt;script&gt;alert(1)&lt;/script&gt;')) and attack not in res.text
+
+
+def test_a_file_that_cannot_be_shown_says_so_without_details(library):
+    library.doc.update(s3_key=KEY.replace('.txt', '.docx')); library.files[library.doc['s3_key']] = b'not a Word file'
+    sign_in(library.client, 'student')
+    res = open_it(library)
+    assert res.status_code == 502 and 'could not be shown' in res.text and 'zip' not in res.text.lower()
 
 
 # --- Streaming: the same rules as /api/chat, shown while the answer is written ------------

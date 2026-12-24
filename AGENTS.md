@@ -39,20 +39,22 @@ app/
   vector.py         Pinecone index creation, upsert, search, delete (tenant namespaces + ACL filter)
   db.py             connection() context manager (new psycopg connection each call) and audit() helper
   memory.py         Chat history load/save, private to each user (chat_messages.user_sub)
+  viewer.py         Opening a document: short-lived S3 links, and Word/Markdown/text content for templates/document.html
   guardrails.py     Deterministic regex input/output checks; release() scans an answer while it streams
   streaming.py      Server-sent events: runs a chat turn in a thread and sends its pieces to the browser
   observability.py  LangSmith helpers: trace(), conversation(), record_llm(), flush()
   config.py         pydantic-settings; reads .env
-  templates/, static/  Dashboard and login UI. js/app.js: shell, documents, approvals, metrics; js/chat.js: the chat;
+  templates/, static/  Dashboard and login UI. js/app.js: shell, documents, approvals, metrics; js/docs.js: the Documents page; js/chat.js: the chat;
                     js/markdown.js: renders model answers as DOM nodes (never innerHTML)
 worker/ingest.py    Parse PDF/DOCX/TXT/MD → chunk → embed → upsert → mark document ready
 infra/schema.sql    Tables: documents, chat_messages, approvals, feedback, audit_events, users
+scripts/reindex.py  Embeds every passage again in place; run it after changing worker.ingest.searchable()
 scripts/init_db.py  Applies infra/schema.sql and seeds the demo accounts from DEMO_PASSWORD (safe to rerun)
 test/test_access.py Automated tests (pytest; Pinecone, Bedrock, Gemini and Postgres stubbed)
-evals/              Answer-quality check: questions.json (25 questions with rules) and run.py, which scores the real app in LangSmith
+evals/              Answer-quality check: questions.json (55 questions with rules) and run.py, which scores the real app in LangSmith
 test.py, test/bedrock_test.py, test/gemini_test.py  Manual smoke scripts that call real AWS or Gemini (not collected by pytest)
-samples/            Fictional CS102 test documents (everyone / teachers-only / edge-cases) and a test script; rebuilt by samples/build_samples.py
-docs/               Setup guides, architecture diagram, project PDF
+samples/            24 fictional documents (everyone / teachers-only / edge-cases) and a test script; rebuilt by samples/build_samples.py. The live demo uses them, and evals/ depends on their facts
+docs/               Guides (setup, deployment, browse-the-database), screenshots/ (retake them when the UI changes), and the overview PDF with its source and build script
 journal/            Dated work log (YYYY-MM-DD.md): decisions, infrastructure outside the repo, gotchas, open items. Read the latest entry first
 .github/workflows/cicd.yaml  CI/CD pipeline
 ```
@@ -71,7 +73,7 @@ python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 - UI at `http://127.0.0.1:8000/` (redirects to `/login`), API docs at `/api/docs`. Sign in as `admin`, `teacher` or `student` with `DEMO_PASSWORD`.
 - The app refuses to start without `SESSION_SECRET`.
 - `DEMO_LOGIN=true` makes the login page's demo buttons sign in with one click (`POST /auth/demo/{role}`), no password. It is off by default and in the deploy workflow, because it lets anyone sign in as admin.
-- `DEMO_LOGIN_ROLES` allows one-click sign-in for listed roles only (`auth.demo_roles()`). Production sets `student,teacher`, so visitors can try the site while admin still needs the password. Anyone can therefore sign in as teacher and upload to the live site; never add `admin` there.
+- `DEMO_LOGIN_ROLES` allows one-click sign-in for listed roles only (`auth.demo_roles()`). Production sets `student,teacher`, so visitors can try the site while admin still needs the password. Anyone can therefore sign in as teacher and read teacher-only documents, but one-click teachers can't upload or delete (`Principal.may_upload`, `may_delete`); never add `admin` there.
 - `/health/live` always answers; `/health/ready` checks the database.
 - Real AWS, Pinecone and Postgres credentials are needed for anything beyond the health endpoints. There are no local mocks.
 - Ingestion is **synchronous**: `POST /api/documents/complete` calls `worker.ingest.process_s3_key` inside the request. There is no separate worker process or queue.
@@ -87,7 +89,7 @@ pip install -r requirements-dev.txt && pytest -q
 
 Tests live in `test/test_*.py` and must not call real AWS, Gemini, Pinecone or Postgres; stub them like `test/test_access.py` does. Any change to roles, audiences, the search filter or route permissions needs a test there.
 
-After changing a prompt, model, chunking or `MIN_RELEVANCE`, also run `python evals/run.py --name <change> --repeat 3` and compare it with the `baseline` experiment in LangSmith. It calls the real models and index, so it is not part of CI. Keep each question's `id` when you edit it, because LangSmith matches runs by it.
+After changing a prompt, model, chunking, `MIN_RELEVANCE` or `SEARCH_LIMIT`, also run `python evals/run.py --name <change> --repeat 3` and compare it with the previous run in LangSmith (the journal names the current baseline). It calls the real models and index, so it is not part of CI. Keep each question's `id` when you edit it, because LangSmith matches runs by it.
 
 ## Branches and deployment
 
@@ -105,9 +107,10 @@ After changing a prompt, model, chunking or `MIN_RELEVANCE`, also run `python ev
 - Settings come from `.env` via `app/config.py`; field names map to upper-case env vars (`pinecone_index_name` → `PINECONE_INDEX_NAME`).
 - `.env` is git-ignored. Never commit it, print its values, or paste credentials into code, docs or commit messages. `.env.example` holds placeholders only.
 - Deploys use **no stored AWS keys**: the build job assumes the `hound-ai-github-deploy` role through GitHub OIDC (repository variable `AWS_DEPLOY_ROLE_ARN`), and the EC2 server, its runner and the container use the `hound-ai-ec2` instance role. Don't reintroduce `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` in the workflow; widen a role's policy instead. The deploy role trusts GitHub's immutable subject `repo:nivashs@154258573/Hound-AI@1486705270:environment:production`; renaming the repository or environment breaks the deploy until the trust policy is updated.
-- The deploy job requires these as secrets in the GitHub `production` environment: S3_BUCKET, BEDROCK_EMBED_MODEL, BEDROCK_CHAT_MODEL, EMBED_DIM, PINECONE_API_KEY, PINECONE_INDEX_NAME, PINECONE_CLOUD, PINECONE_REGION, PINECONE_READY_TIMEOUT, DATABASE_URL, LANGSMITH_API_KEY, SESSION_SECRET, HITL_ENABLED, MEMORY_TURNS, and GEMINI_API_KEY when either provider is `gemini`; CLOUDFLARE_TUNNEL_TOKEN (optional) starts the Cloudflare Tunnel that serves hound.nivash.xyz; to rotate it, follow README → "Rotate the Cloudflare Tunnel token" (the user copies the token and runs the commands; agents never handle its value). TUNNEL_ONLY (default false) is a repository variable: when true the app binds to localhost, cookies are Secure and FORWARDED_ALLOW_IPS trusts the tunnel. AWS_DEPLOY_ROLE_ARN, AWS_REGION, ECR_REPOSITORY_NAME, CHAT_PROVIDER, EMBED_PROVIDER, GEMINI_CHAT_MODEL, GEMINI_EMBED_MODEL and GEMINI_THINKING_LEVEL are repository Actions variables (defaults where unset: ap-southeast-1, hound-ai, bedrock, bedrock, gemini-3.5-flash-lite, gemini-embedding-2, low). TENANT_ID, COOKIE_SECURE, DEMO_LOGIN, DEMO_LOGIN_ROLES, LANGSMITH_TRACING, LANGSMITH_ENDPOINT and LANGSMITH_PROJECT are not secret and are set directly in the workflow. If you add a setting the app needs at runtime, add it to `config.py`, `.env.example`, the secret validation list and the container's `docker run` env in `cicd.yaml`.
+- The deploy job requires these as secrets in the GitHub `production` environment: S3_BUCKET, BEDROCK_EMBED_MODEL, BEDROCK_CHAT_MODEL, EMBED_DIM, PINECONE_API_KEY, PINECONE_INDEX_NAME, PINECONE_CLOUD, PINECONE_REGION, PINECONE_READY_TIMEOUT, DATABASE_URL, LANGSMITH_API_KEY, SESSION_SECRET, HITL_ENABLED, MEMORY_TURNS, and GEMINI_API_KEY when either provider is `gemini`; CLOUDFLARE_TUNNEL_TOKEN (optional) starts the Cloudflare Tunnel that serves hound.nivash.xyz; to rotate it, follow `docs/deployment.md` → "Rotate the Cloudflare Tunnel token" (the user copies the token and runs the commands; agents never handle its value). TUNNEL_ONLY (default false) is a repository variable: when true the app binds to localhost, cookies are Secure and FORWARDED_ALLOW_IPS trusts the tunnel. AWS_DEPLOY_ROLE_ARN, AWS_REGION, ECR_REPOSITORY_NAME, CHAT_PROVIDER, EMBED_PROVIDER, GEMINI_CHAT_MODEL, GEMINI_EMBED_MODEL and GEMINI_THINKING_LEVEL are repository Actions variables (defaults where unset: ap-southeast-1, hound-ai, bedrock, bedrock, gemini-3.5-flash-lite, gemini-embedding-2, low). TENANT_ID, COOKIE_SECURE, DEMO_LOGIN, DEMO_LOGIN_ROLES, LANGSMITH_TRACING, LANGSMITH_ENDPOINT and LANGSMITH_PROJECT are not secret and are set directly in the workflow. If you add a setting the app needs at runtime, add it to `config.py`, `.env.example`, the secret validation list and the container's `docker run` env in `cicd.yaml`.
 - `EMBED_DIM` must match the Pinecone index dimension (1024 for Cohere Embed v3, Titan v2 and Gemini embeddings). Changing the embedding model means a new index and re-ingesting documents, because vectors from different models are not comparable.
 - Call models through `app/llm.py` (`embed`, `answer`), never a provider module directly, so the switch keeps working. A new provider needs `embed(text, kind)` and `answer(system, prompt)` and an entry in `PROVIDERS`; `stream(system, prompt)` is optional. Without it (Bedrock today) the whole answer arrives in one piece. Adding it for Bedrock needs `bedrock:InvokeModelWithResponseStream` on the `hound-ai-app` user and the `hound-ai-ec2` role.
+- Passages are embedded with their document's name in front (`worker.ingest.searchable`), so file names matter: `cs101_course_outline.docx` is found by "CS101", `final_v2.docx` is not.
 - Both providers embed chunks and questions differently (Cohere `input_type`, Gemini `task_type`): pass `kind='query'` to `embed()` for anything a user asks.
 - Each embedding provider has its own Pinecone namespace (`tenant-<id>` for Bedrock, `tenant-<id>-gemini`), so vectors are never mixed. Switching `EMBED_PROVIDER` hides documents indexed by the other provider until they are re-uploaded; switching `CHAT_PROVIDER` needs nothing else.
 - AWS resources live in Singapore (`ap-southeast-1`): the S3 bucket, and Bedrock calls. The app's IAM user `hound-ai-app` may only `s3:PutObject`/`s3:GetObject`/`s3:DeleteObject` under `tenants/*` in the bucket and invoke the two configured models; widen that policy if you add an AWS call. Pinecone's free plan keeps the index in `us-east-1`.
@@ -119,6 +122,7 @@ After changing a prompt, model, chunking or `MIN_RELEVANCE`, also run `python ev
 - Access control is enforced by data filters, not prompts: document visibility comes from `allowed_groups` in Postgres and Pinecone. Role prompts only shape how allowed documents are used. Chat history queries filter on `user_sub` as well as `tenant_id`. Each answer's sources are saved in `chat_messages.sources`; `memory.list_messages` blanks the excerpt of any document that is deleted or that the user may not read, so never return that column directly.
 - The audience is fixed at upload. Changing it would need every chunk's Pinecone metadata updated too, so it is not supported; delete and re-upload instead.
 - **Deleting documents:** `DELETE /api/documents/{id}` marks the row `retired`, then removes the Pinecone chunks (every provider's namespace), the S3 file and last the row, so a failed delete stays listed and can be repeated. `Principal.may_delete()` decides who may: admins, and teachers for their own uploads. One-click sign-ins may not, because every visitor to the live site shares the teacher account that owns the sample documents. Chunk ids must keep starting with `<document id>:`. A `pending` or `processing` upload under 15 minutes old can't be deleted; if an older one is still running, `worker/ingest.py` sees the row is gone or `retired` and removes its own chunks, so keep the `AND status='processing'` on its final updates.
+- **Opening documents:** `GET /documents/{id}` is the only way to a file. It applies the same tenant and role filter as the list, and only then creates a 60-second S3 link or renders the text. Never return `s3_key` or a file link from any other route, and keep document text escaped in `document.html`.
 - **Streaming:** `/api/chat` and `/api/chat/stream` share `screen()` and `take_turn()` in `main.py`, so both apply the same checks and role filter. Streamed text must go through `guardrails.release()`, which keeps back the last `HOLD_BACK` characters so a secret is recognised before any of it is shown. If you add a `SENSITIVE_OUTPUT` pattern that needs more text than that to match, raise `HOLD_BACK`.
 - Record security-relevant events with `db.audit()` (blocked input/output, approval requests and decisions, uploads).
 - Use parameterised SQL (`%s` placeholders). Never build SQL with string formatting.
@@ -144,5 +148,6 @@ After changing a prompt, model, chunking or `MIN_RELEVANCE`, also run `python ev
 ## Docs
 
 - **Start with `journal/`:** its latest entry describes the current production setup (AWS, Cloudflare, GitHub settings) and the open items. When you finish a meaningful piece of work, add or extend the entry for that day, with no secrets.
-- `README.md` is the main guide; `docs/1.` and `docs/2.` cover setup, `docs/3.` the build order.
-- `docs/Hound-AI Architecture Diagram.png` and `docs/Hound-AI_Project_docs.pdf` are rendered images/PDFs. They cannot be edited as text; if architecture changes, regenerate them rather than leaving them stale, and mention it to the user.
+- `README.md` is the main guide. `docs/setup.md` covers running the app locally, `docs/deployment.md` covers AWS, GitHub and Cloudflare.
+- **The architecture diagrams live in `README.md`** as Mermaid blocks under `<!-- diagram: NAME -->` comments. Change them there when the architecture changes, and keep label lines under about 26 characters, because Mermaid wraps longer ones. Leave the bottom-right corner empty: GitHub draws its zoom buttons there.
+- **`docs/hound-ai-overview.pdf` is generated.** Edit `docs/src/overview.html`, then run `python docs/build_overview.py`. It copies the diagrams from the README, so rebuild it after changing a diagram too, and look at every page.

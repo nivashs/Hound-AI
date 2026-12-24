@@ -1,5 +1,5 @@
 // Hound-AI dashboard. The signed-in role comes from the server (data-role); tabs the role
-// cannot use are not rendered, and the API enforces the same rules with 403s. The chat itself is in chat.js.
+// cannot use are not rendered, and the API enforces the same rules with 403s. The chat is in chat.js, the Documents page in docs.js.
 const $=id=>document.getElementById(id);
 const ROLE=document.body.dataset.role;
 const toast=msg=>{const el=$('toast');el.textContent=msg;el.style.display='block';setTimeout(()=>el.style.display='none',4000)};
@@ -15,16 +15,7 @@ VIEWS.forEach(x=>$(x+'Tab').onclick=()=>view(x));if($('refreshApprovals'))$('ref
 $('signOut').onclick=async()=>{await fetch('/auth/logout',{method:'POST'});sessionStorage.removeItem('hound_conversation_id');location.href='/login'};
 // Theme: the inline script in index.html applies the saved theme (light by default) before first paint.
 $('themeToggle').onclick=()=>{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;localStorage.setItem('hound_theme',t)};
-async function loadDocs(){try{const r=await api('/api/documents');if(!r.documents.length){$('docs').textContent='No documents yet.';return}
-  $('docs').replaceChildren(...r.documents.map(d=>{const row=document.createElement('div');row.className='doc-row';const title=document.createElement('span');title.textContent=`${d.title} — ${d.status!=='retired'?d.status:deleting.has(d.id)?'being deleted':'not fully deleted'} (v${d.current_version})`;
-    const teachersOnly=!(d.allowed_groups||[]).includes('student');const badge=document.createElement('span');badge.className='audience '+(teachersOnly?'teachers':'everyone');badge.textContent=teachersOnly?'Teachers only':'Everyone';
-    const side=document.createElement('div');side.className='doc-side';side.append(badge);if(d.can_delete)side.append(deleteButton(d));row.append(title,side);return row}))}catch(e){$('docs').textContent=e.message}}
-const deleting=new Set(); // ids, so that redrawing the list keeps their buttons disabled
-function deleteButton(d){const b=document.createElement('button');b.type='button';b.className='reject-button';b.disabled=deleting.has(d.id);b.textContent=b.disabled?'Deleting...':'Delete';b.setAttribute('aria-label',`Delete ${d.title}`);
-  b.onclick=async()=>{if(!confirm(`Delete "${d.title}"? The chat will stop using it and the file will be removed. This can't be undone.`))return;
-    deleting.add(d.id);b.disabled=true;b.textContent='Deleting...';try{await api(`/api/documents/${d.id}`,{method:'DELETE'});toast('Document deleted')}catch(e){toast(e.message)}deleting.delete(d.id);await loadDocs()};return b}
 async function loadMetrics(){try{$('metrics').textContent=JSON.stringify(await api('/api/admin/metrics'),null,2);$('guardrailMetrics').textContent=JSON.stringify(await api('/api/admin/guardrails'),null,2)}catch(e){$('metrics').textContent=e.message}}
-if($('uploadForm'))$('uploadForm').onsubmit=async e=>{e.preventDefault();const f=$('file').files[0];if(!f)return;if(f.size>10485760){toast('Maximum file size is 10 MB');return}try{const r=await api('/api/documents/uploads',{method:'POST',body:JSON.stringify({filename:f.name,audience:$('audience').value})});const up=await fetch(r.upload_url,{method:'PUT',headers:r.headers,body:f});if(!up.ok)throw Error('S3 upload failed');toast('Uploaded to S3. Processing document now...');await api('/api/documents/complete',{method:'POST',body:JSON.stringify({document_id:r.document_id})});toast('Document indexed in Pinecone!');loadDocs()}catch(err){toast(err.message)}};
 
 // Admin approval workflow. DOM nodes use textContent (never untrusted innerHTML).
 async function loadApprovals(){

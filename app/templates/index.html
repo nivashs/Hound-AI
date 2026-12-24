@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Hound-AI | Campus Knowledge</title>
 <script>(()=>{document.documentElement.dataset.theme=localStorage.getItem('hound_theme')||'light'})()</script>
-<link rel="stylesheet" href="/static/css/styles.css?v=login-2"></head>
+<link rel="stylesheet" href="/static/css/styles.css?v=docs-4"></head>
 {% set role = user.role %}{% set staff = role in ('teacher','admin') %}
 <body data-role="{{ role }}" data-view="chat"><div class="shell"><aside class="sidebar">
 <div class="logo"><div class="logo-mark"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg></div><div class="logo-text">Hound-AI<small>Campus knowledge</small></div></div>
@@ -24,8 +24,12 @@
 <div class="chat-dock"><button type="button" id="jumpLatest" aria-label="Jump to the latest message" title="Jump to latest"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>
 <form id="chatForm" class="composer"><textarea id="question" rows="1" maxlength="2000" autofocus aria-label="Your question" placeholder="{{ 'Ask about your course materials...' if role == 'student' else 'Ask a question about college documents...' }}"></textarea><button type="submit" id="send" aria-label="Send" title="Send (Enter)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button><button type="button" id="stop" class="primary" aria-label="Stop writing" title="Stop" hidden><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="4" width="16" height="16" rx="3"/></svg></button></form>
 <div class="hint">Answers may be inaccurate. Check the sources before relying on them.</div></div></section>
-{% if staff %}<section id="docsView" class="panel hidden"><h2>Knowledge library</h2><p>Upload a PDF, DOCX, TXT or Markdown file and choose who can read it. Students only ever see documents shared with everyone.</p>
-<form id="uploadForm"><input id="file" type="file" accept=".pdf,.docx,.txt,.md" required><label class="field">Audience <select id="audience"><option value="everyone">Everyone (students and teachers)</option><option value="teachers">Teachers only</option></select></label><button class="primary">Upload document</button></form><div id="docs"></div></section>{% endif %}
+{% if staff %}<section id="docsView" class="panel hidden"><h2>Knowledge library</h2>{% if can_upload %}<p>Upload a PDF, DOCX, TXT or Markdown file and choose who can read it. Students only ever see documents shared with everyone.</p>
+<form id="uploadForm"><input id="file" type="file" accept=".pdf,.docx,.txt,.md" aria-label="File to upload" required><label class="field">Audience <select id="audience"><option value="everyone">Everyone</option><option value="teachers">Teachers only</option></select></label><button class="primary" id="uploadButton">Upload document</button></form>{% else %}<p>Click a document to open it. Students only ever see documents shared with everyone.</p>
+<p class="doc-note">Uploading is off in the one-click demo, because all visitors share this account. Teachers who sign in with a password can add documents and choose who can read them.</p>{% endif %}
+<div class="doc-toolbar" id="docToolbar"><input id="docSearch" type="search" maxlength="100" placeholder="Search by name" aria-label="Search documents by name"></div>
+<ul id="docs"></ul>
+<nav id="docPager" aria-label="Pages of documents" hidden><span id="docCount" role="status"></span><div><button type="button" id="docPrev">Previous</button><span id="docPage"></span><button type="button" id="docNext">Next</button></div></nav></section>{% endif %}
 {% if role == 'admin' %}<section id="approvalView" class="panel hidden"><div class="section-header"><div><h2>Human-in-the-loop approvals</h2><p>Review pending requests. Approving records a decision only; no document is deleted or exported.</p></div><button type="button" id="refreshApprovals">Refresh</button></div><div id="approvalSummary" role="status"></div><div id="approvalList" aria-live="polite"></div></section>
 <section id="adminView" class="panel hidden"><h2>Workspace metrics</h2><pre id="metrics">Loading metrics...</pre><h2>Guardrail events</h2><pre id="guardrailMetrics">Loading guardrail metrics...</pre></section>{% endif %}
 <dialog id="aboutDialog" aria-labelledby="aboutTitle"><div class="dialog-body"><span class="eyebrow" style="margin:0">About</span><h2 id="aboutTitle">Hound-AI</h2>
@@ -34,6 +38,7 @@
 <p style="margin:0;font-size:12.5px">Portfolio demo with seeded accounts. Not production identity or security.</p></div>
 <div class="dialog-actions"><button type="button" class="primary" id="aboutClose">Close</button></div></dialog>
 <div id="toast" role="status"></div></main></div>
-<script src="/static/js/app.js?v=sources-1"></script>
-<script src="/static/js/markdown.js?v=sources-1"></script>
-<script src="/static/js/chat.js?v=sources-1"></script></body></html>
+<script src="/static/js/app.js?v=docs-4"></script>
+<script src="/static/js/markdown.js?v=docs-4"></script>
+<script src="/static/js/chat.js?v=docs-4"></script>{% if staff %}
+<script src="/static/js/docs.js?v=docs-4"></script>{% endif %}</body></html>

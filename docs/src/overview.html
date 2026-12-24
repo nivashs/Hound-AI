@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hound-AI: project overview</title>
+<style>
+@page { size: A4; margin: 18mm 18mm 20mm;
+  @bottom-left { content: "Hound-AI project overview"; font: 9px Helvetica, Arial, sans-serif; color: #6b7280 }
+  @bottom-right { content: counter(page); font: 9px Helvetica, Arial, sans-serif; color: #6b7280 } }
+* { box-sizing: border-box }
+body { margin: 0; font: 11px/1.55 -apple-system, "Helvetica Neue", Arial, sans-serif; color: #1f2328 }
+h1 { font-size: 34px; line-height: 1.1; letter-spacing: -.8px; margin: 0 0 6px }
+h2 { font-size: 21px; letter-spacing: -.3px; margin: 0 0 4px }
+h3 { font-size: 13px; margin: 18px 0 4px }
+p { margin: 0 0 8px }
+.lead { font-size: 14px; color: #57606a; margin-bottom: 14px }
+section { break-before: page }
+section:first-of-type { break-before: auto }
+ul, ol { margin: 0 0 8px; padding-left: 18px }
+li { margin-bottom: 3px }
+table { width: 100%; border-collapse: collapse; margin: 6px 0 10px }
+th, td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid #d8dee4 }
+th { font-size: 10px; color: #57606a; border-bottom: 1.5px solid #1f2328 }
+tr, figure, .pair, .note { break-inside: avoid }
+.roles td + td, .roles th + th { text-align: center }
+figure { margin: 8px 0 12px }
+figcaption { color: #57606a; font-size: 10px; margin-top: 5px }
+img { width: 100%; border: 1px solid #d8dee4; border-radius: 5px; display: block }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px }
+.mermaid { display: flex; justify-content: center; margin: 8px 0 12px; break-inside: avoid }
+.mermaid svg { max-width: 100% !important; height: auto }
+.mermaid.question svg { height: 165mm; width: auto !important }
+.note { background: #f6f8fa; border-left: 3px solid #1f2328; padding: 9px 12px; margin: 12px 0 }
+a { color: #0a58ca; text-decoration: none }
+</style>
+</head>
+<body>
+
+<section>
+<h1>Hound-AI</h1>
+<p class="lead">A college knowledge assistant that only shows people what their role allows.</p>
+<p><a href="https://hound.nivash.xyz">Live demo: hound.nivash.xyz</a> &nbsp;·&nbsp; <a href="https://github.com/nivashs/Hound-AI">Code: github.com/nivashs/Hound-AI</a></p>
+
+<h3>The problem</h3>
+<p>Handbooks, lecture notes, schedules and marking guides are spread over many files, and students lose time looking for answers. A plain chatbot over all of those files would be risky. It could reveal an answer key, or do a student's homework for them.</p>
+
+<h3>The solution</h3>
+<p>Teachers upload documents and mark each one <b>Everyone</b> or <b>Teachers only</b>. People then ask questions in plain language, and get answers that link to the source. Teacher-only documents are filtered out of a student's search, so the AI model never sees them.</p>
+
+<h3>The same question, asked by a student and by a teacher</h3>
+<div class="pair">
+<figure><img src="../screenshots/student-tutor.png" alt=""><figcaption><b>Student:</b> guided through the method, without the final answer.</figcaption></figure>
+<figure><img src="../screenshots/teacher-direct.png" alt=""><figcaption><b>Teacher:</b> the answer, taken from an answer key that students can't see.</figcaption></figure>
+</div>
+
+<h3>What it can do</h3>
+<ul>
+<li><b>Answer with sources.</b> Each citation opens the passage it came from, with the page number.</li>
+<li><b>Follow a conversation.</b> Chats are private to each user, and keep their sources when reopened.</li>
+<li><b>Show answers as they are written</b>, with a button to stop.</li>
+<li><b>Manage documents.</b> Upload, search, open and delete PDF, Word, text and Markdown files.</li>
+<li><b>Ask a person first.</b> Requests for sensitive actions go to an admin for a decision.</li>
+</ul>
+</section>
+
+<section>
+<h2>The system</h2>
+<p class="lead">One app on Amazon EC2, connected to managed services.</p>
+<!-- diagram: system -->
+<p>When a teacher uploads a file, the browser sends it straight to S3, using a link that expires after 5 minutes. The app then extracts the text, splits it into passages, turns each one into a vector and stores it in Pinecone, tagged with the roles that may read it.</p>
+<table>
+<tr><th style="width:21%">Part</th><th style="width:37%">Technology</th><th>Why it's here</th></tr>
+<tr><td><b>Backend</b></td><td>Python, FastAPI</td><td>API, sign-in and role checks</td></tr>
+<tr><td><b>Workflow</b></td><td>LangGraph</td><td>Runs the steps of each answer</td></tr>
+<tr><td><b>AI models</b></td><td>Google Gemini or Amazon Bedrock</td><td>Embeddings and answers. The live demo uses Gemini</td></tr>
+<tr><td><b>Search</b></td><td>Pinecone</td><td>Finds relevant passages, filtered by role</td></tr>
+<tr><td><b>Database</b></td><td>PostgreSQL on Neon</td><td>Accounts, documents, chats, approvals and an audit log</td></tr>
+<tr><td><b>Files</b></td><td>Amazon S3</td><td>Original documents, in a private bucket</td></tr>
+<tr><td><b>Monitoring</b></td><td>LangSmith</td><td>One trace per question, with model, tokens and searches</td></tr>
+<tr><td><b>Hosting</b></td><td>Docker, Amazon EC2, Cloudflare Tunnel</td><td>The server accepts no inbound connections</td></tr>
+<tr><td><b>Delivery</b></td><td>GitHub Actions, Amazon ECR</td><td>Tests, builds and deploys, with no stored AWS keys</td></tr>
+</table>
+</section>
+
+<section>
+<h2>How a question is answered</h2>
+<p class="lead">Checks come first, and the search only covers what the role may read.</p>
+<!-- diagram: question -->
+<p>Each answered question is recorded as one trace in LangSmith, with the model, the number of tokens and the passages found. Refused and approval requests stop before that, and are written to an audit log in the database.</p>
+</section>
+
+<section>
+<h2>How access is enforced</h2>
+<p class="lead">In the data, not by asking the model to keep a secret.</p>
+<ol>
+<li>A teacher uploads a file and marks it <b>Everyone</b> or <b>Teachers only</b>.</li>
+<li>The allowed roles are saved with the document in PostgreSQL, and copied onto each of its passages in Pinecone.</li>
+<li>Every search includes the signed-in user's role as a filter, so Pinecone never returns a passage that role may not read.</li>
+<li>Opening a document checks the same roles. PDFs then open from a storage link that expires after a minute.</li>
+<li>A reopened chat checks access again, and hides the excerpt of any document that was deleted or that the user may not read.</li>
+</ol>
+<table class="roles">
+<tr><th style="width:52%"></th><th>Student</th><th>Teacher</th><th>Admin</th></tr>
+<tr><td>Ask questions, with a private chat history</td><td>✓</td><td>✓</td><td>✓</td></tr>
+<tr><td>Get answers from <i>Everyone</i> documents</td><td>✓</td><td>✓</td><td>✓</td></tr>
+<tr><td>Get answers from <i>Teachers only</i> documents</td><td></td><td>✓</td><td>✓</td></tr>
+<tr><td>Upload documents</td><td></td><td>with password</td><td>✓</td></tr>
+<tr><td>Delete documents</td><td></td><td>own uploads</td><td>✓</td></tr>
+<tr><td>Review approvals and metrics</td><td></td><td></td><td>✓</td></tr>
+</table>
+
+<h3>How quality is checked</h3>
+<ul>
+<li><b>Automated tests</b> run before every release. They prove that a student's search never returns a teacher-only passage, and that each role is refused the routes above it.</li>
+<li><b>55 test questions</b> are put to the real app, and scored with fixed rules: is the answer correct, does it cite the right source, and does anything leak to a student? Results are compared in LangSmith after each change.</li>
+</ul>
+
+<h3>How a release reaches the live site</h3>
+<!-- diagram: release LR -->
+<p>If the tests fail, nothing is released. The switch takes the site down for a few seconds. GitHub signs in to AWS with short-lived credentials and the server uses an IAM role, so no AWS keys are stored in GitHub or on the server.</p>
+
+<h3>Limitations</h3>
+<p>This is a portfolio project that favours code that is easy to follow over production hardening.</p>
+<ul>
+<li><b>Demo accounts, not real identity.</b> There is no sign-up, password reset, MFA or single sign-on.</li>
+<li><b>Guidance for students is a prompt</b>, so a determined student may sometimes get around it. Teacher-only files stay protected, because the search filter doesn't depend on the prompt.</li>
+<li><b>Guardrails are pattern checks.</b> They catch known attacks and leaked secrets, not everything.</li>
+<li><b>Approvals record a decision.</b> Approving a request doesn't carry it out.</li>
+<li><b>Files are processed during the upload request.</b> Heavy use would need a background queue.</li>
+<li><b>There is no automatic rollback</b> after a failed release.</li>
+</ul>
+<p class="note">The screenshots and test questions use a fictional college, Northbridge, and its made-up courses CS101 and CS102.</p>
+</section>
+
+<script type="module">
+import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11.12.0/dist/mermaid.esm.min.mjs';
+mermaid.initialize({ startOnLoad: false, theme: 'neutral', fontFamily: 'Helvetica Neue, Arial, sans-serif' });
+// One explicit id each: ids made by mermaid.run() can repeat here, which draws one diagram over another.
+for (const [i, block] of document.querySelectorAll('.mermaid').entries())
+  block.innerHTML = (await mermaid.render(`diagram-${i}`, block.textContent)).svg;
+</script>
+</body>
+</html>

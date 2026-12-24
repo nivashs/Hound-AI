@@ -33,6 +33,11 @@ class Principal:
     @property
     def admin(self): return self.role == 'admin'
 
+    @property
+    def may_upload(self) -> bool:
+        """Admins, and teachers who used the password: whatever a one-click visitor added, all the others would see."""
+        return self.admin or (self.role == 'teacher' and self.with_password)
+
     def may_delete(self, owner: str) -> bool:
         """Admins may delete any document; teachers their own, but not after one-click sign-in, which visitors share."""
         return self.admin or (self.role == 'teacher' and self.subject == owner and self.with_password)
