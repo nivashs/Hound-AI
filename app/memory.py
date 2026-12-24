@@ -20,10 +20,12 @@ def save_turn(tenant: str, user: str, conversation_id: uuid.UUID, question: str,
                      (tenant,user,conversation_id,question,tenant,user,conversation_id,response,json.dumps(sources)))
 
 def list_messages(tenant: str, user: str, groups: tuple, conversation_id: uuid.UUID):
-    """A saved excerpt is only returned while its document still exists and this user may read it."""
+    """The latest 100 messages, oldest first. A saved excerpt is only returned while its document still exists and this user may read it."""
     with connection() as conn:
-        rows = conn.execute("""SELECT role,content,sources,created_at FROM chat_messages
-          WHERE tenant_id=%s AND user_sub=%s AND conversation_id=%s ORDER BY id ASC LIMIT 100""",
+        rows = conn.execute("""SELECT role,content,sources,created_at FROM (
+            SELECT id,role,content,sources,created_at FROM chat_messages
+            WHERE tenant_id=%s AND user_sub=%s AND conversation_id=%s ORDER BY id DESC LIMIT 100
+        ) recent ORDER BY id ASC""",
           (tenant,user,conversation_id)).fetchall()
         sources = [s for row in rows for s in row['sources']]
         readable = {row['id'] for row in conn.execute("""SELECT id::text AS id FROM documents

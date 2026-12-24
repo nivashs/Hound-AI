@@ -241,6 +241,10 @@ class ChatTable(FakeConn):
         elif 'FROM chat_messages' in sql:
             rows = [{'role': m['role'], 'content': m['content'], 'sources': [dict(s) for s in m['sources']]}
                     for m in self.messages if m['key'] == (*params[:2], str(params[2]))]
+            # Order, cut and reorder the rows the way the SQL says.
+            first, *then = re.findall(r'ORDER BY id (ASC|DESC)', sql)
+            rows = (rows[::-1] if first == 'DESC' else rows)[:int(re.search(r'LIMIT (\d+)', sql)[1])]
+            if then and then != [first]: rows = rows[::-1]
         elif 'FROM documents' in sql:
             tenant, groups, user, ids = params
             rows = [{'id': d['id']} for d in self.docs if d['id'] in ids
@@ -276,6 +280,14 @@ def test_a_reopened_chat_hides_excerpts_the_user_may_no_longer_read(reopened, ch
     _, messages = reopened(change)
     assert messages[1]['content'] and messages[1]['sources'] == [
         {'index': 1, 'document_id': 'doc-1', 'title': 'Notes', 'page': 2, 'excerpt': '', 'unavailable': True}]
+
+
+def test_a_long_chat_reopens_with_its_newest_messages_in_order(monkeypatch):
+    table, chat_id = ChatTable([]), '00000000-0000-0000-0000-000000000001'
+    monkeypatch.setattr(memory, 'connection', lambda: table)
+    for i in range(60): memory.save_turn('college', 'student', chat_id, f'question {i}', f'answer {i}', [])
+    shown = [m['content'] for m in memory.list_messages('college', 'student', ('student',), chat_id)]
+    assert shown == [f'{kind} {i}' for i in range(10, 60) for kind in ('question', 'answer')]
 
 
 def test_nobody_else_can_reopen_the_chat(reopened):
