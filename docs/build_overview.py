@@ -3,7 +3,7 @@
 Usage (from the project root, with the venv active):  python docs/build_overview.py
 
 The diagrams come from README.md: each "diagram: NAME" comment in the page is replaced by the Mermaid
-block under the same comment in the README. Needs Chrome (set CHROME=/path/to/chrome if it is not found)
+block under the same comment in the README. Add LR after the name to lay it out from left to right. Needs Chrome (set CHROME=/path/to/chrome if it is not found)
 and an internet connection, because the page loads Mermaid from a CDN.
 """
 import html
@@ -19,12 +19,16 @@ sys.path.insert(0, str(ROOT))
 from samples.build_samples import run_chrome  # noqa: E402
 
 SRC, OUT = ROOT / 'docs/src/overview.html', ROOT / 'docs/hound-ai-overview.pdf'
-MARK = r'<!-- diagram: (\w+) -->'
+MARK = r'<!-- diagram: (\w+)( LR)? -->'
 
 
 def main():
-    diagrams = dict(re.findall(MARK + r'\n```mermaid\n(.*?)```', (ROOT / 'README.md').read_text(encoding='utf-8'), re.S))
-    page = re.sub(MARK, lambda m: f'<pre class="mermaid {m[1]}">{html.escape(diagrams[m[1]])}</pre>', SRC.read_text(encoding='utf-8'))
+    readme = (ROOT / 'README.md').read_text(encoding='utf-8')
+    diagrams = {name: code for name, _, code in re.findall(MARK + r'\n```mermaid\n(.*?)```', readme, re.S)}
+    def draw(m):
+        code = diagrams[m[1]].replace('flowchart TD', 'flowchart LR') if m[2] else diagrams[m[1]]
+        return f'<pre class="mermaid {m[1]}">{html.escape(code)}</pre>'
+    page = re.sub(MARK, draw, SRC.read_text(encoding='utf-8'))
     built = SRC.with_name('.overview.build.html')  # next to the source, so that relative image paths work
     try:
         built.write_text(page, encoding='utf-8')

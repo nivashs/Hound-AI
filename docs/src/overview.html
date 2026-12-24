@@ -115,7 +115,7 @@ a { color: #0a58ca; text-decoration: none }
 </ul>
 
 <h3>How a release reaches the live site</h3>
-<!-- diagram: release -->
+<!-- diagram: release LR -->
 <p>If the tests fail, nothing is released. The switch takes the site down for a few seconds. GitHub signs in to AWS with short-lived credentials and the server uses an IAM role, so no AWS keys are stored in GitHub or on the server.</p>
 
 <h3>Limitations</h3>
