@@ -35,7 +35,7 @@ app/
   rag.py            Re-exports chat() from graph.py
   llm.py            Provider switch: role-specific system prompts, embed() and answer() routed to Bedrock or Gemini
   aws.py            boto3 clients and the Bedrock provider (Cohere v3 / Titan v2 embeddings, Nova chat)
-  gemini.py         The Gemini provider (google-genai): embeddings and chat
+  gemini.py         The Gemini provider (google-genai): embeddings and chat. Get the client from client(), which is locked
   vector.py         Pinecone index creation, upsert, search, delete (tenant namespaces + ACL filter)
   db.py             connection() context manager (new psycopg connection each call) and audit() helper
   memory.py         Chat history load/save, private to each user (chat_messages.user_sub)
@@ -49,6 +49,7 @@ worker/ingest.py    Parse PDF/DOCX/TXT/MD → chunk → embed → upsert → mar
 infra/schema.sql    Tables: documents, chat_messages, approvals, feedback, audit_events, users
 scripts/init_db.py  Applies infra/schema.sql and seeds the demo accounts from DEMO_PASSWORD (safe to rerun)
 test/test_access.py Automated tests (pytest; Pinecone, Bedrock, Gemini and Postgres stubbed)
+evals/              Answer-quality check: questions.json (25 questions with rules) and run.py, which scores the real app in LangSmith
 test.py, test/bedrock_test.py, test/gemini_test.py  Manual smoke scripts that call real AWS or Gemini (not collected by pytest)
 samples/            Fictional CS102 test documents (everyone / teachers-only / edge-cases) and a test script; rebuilt by samples/build_samples.py
 docs/               Setup guides, architecture diagram, project PDF
@@ -85,6 +86,8 @@ pip install -r requirements-dev.txt && pytest -q
 ```
 
 Tests live in `test/test_*.py` and must not call real AWS, Gemini, Pinecone or Postgres; stub them like `test/test_access.py` does. Any change to roles, audiences, the search filter or route permissions needs a test there.
+
+After changing a prompt, model, chunking or `MIN_RELEVANCE`, also run `python evals/run.py --name <change> --repeat 3` and compare it with the `baseline` experiment in LangSmith. It calls the real models and index, so it is not part of CI. Keep each question's `id` when you edit it, because LangSmith matches runs by it.
 
 ## Branches and deployment
 
