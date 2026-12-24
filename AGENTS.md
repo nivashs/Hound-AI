@@ -53,7 +53,7 @@ scripts/reindex.py  Embeds every passage again in place; run it after changing w
 scripts/init_db.py  Applies infra/schema.sql and seeds the demo accounts from DEMO_PASSWORD (safe to rerun)
 test/test_access.py Automated tests (pytest; Pinecone, Bedrock, Gemini and Postgres stubbed)
 evals/              Answer-quality check: questions.json (55 questions with rules) and run.py, which scores the real app (in LangSmith with --record)
-test.py, test/bedrock_test.py, test/gemini_test.py  Manual smoke scripts that call real AWS or Gemini (not collected by pytest)
+test/bedrock_test.py, test/gemini_test.py  Manual smoke scripts that call real AWS or Gemini (not collected by pytest)
 samples/            24 fictional documents (everyone / teachers-only / edge-cases) and a test script; rebuilt by samples/build_samples.py. The live demo uses them, and evals/ depends on their facts
 docs/               Guides (setup, deployment, browse-the-database), screenshots/ (retake them when the UI changes), and the overview PDF with its source and build script
 journal/            Dated work log (YYYY-MM-DD.md): decisions, infrastructure outside the repo, gotchas, open items. Read the latest entry first

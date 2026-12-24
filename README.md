@@ -274,4 +274,4 @@ This project favours code that is easy to follow over production hardening.
 
 ## License
 
-No license has been chosen yet, so all rights are reserved.
+[MIT](LICENSE). You can use, change and share the code, as long as you keep the copyright notice.
