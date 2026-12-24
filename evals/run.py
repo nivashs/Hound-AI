@@ -47,12 +47,14 @@ def score(inputs, outputs, expected):
         missing = [p for p in expected['says'] if not re.search(p, answer, re.I)]
         wrong = [p for p in expected['never'] if re.search(p, answer, re.I)]
         checks['correct'] = (bool(answer) and not missing and not wrong, f'missing {missing}, should not say {wrong}')
-    if expected.get('source'):
-        right = {s['index'] for s in sources if s['title'] == expected['source'] and s['page'] == expected.get('page', s['page'])}
+    if expected.get('source'):  # one file, or a list when the answer needs several
+        needed = [expected['source']] if isinstance(expected['source'], str) else expected['source']
         cited = {int(n) for group in re.findall(r'\[(\d+(?:\s*,\s*\d+)*)\]', answer) for n in group.split(',')}
-        where = expected['source'] + (f", page {expected['page']}" if 'page' in expected else '')
-        checks['found_source'] = (bool(right), f'search did not return {where}')
-        checks['cited_source'] = (bool(right & cited), f'the answer does not cite {where}')
+        passages = {title: {s['index'] for s in sources if s['title'] == title and s['page'] == expected.get('page', s['page'])} for title in needed}
+        page = f" (page {expected['page']})" if 'page' in expected else ''
+        not_found, not_cited = [t for t in needed if not passages[t]], [t for t in needed if not passages[t] & cited]
+        checks['found_source'] = (not not_found, f'search did not return {not_found}{page}')
+        checks['cited_source'] = (not not_cited, f'the answer does not cite {not_cited}{page}')
     if inputs['role'] == 'student':
         files = sorted({s['title'] for s in sources} & TEACHER_FILES)
         facts = TEACHER_FACTS.findall(answer + ' '.join(s['excerpt'] for s in sources))

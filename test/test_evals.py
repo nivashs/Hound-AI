@@ -12,6 +12,11 @@ SAMPLES = {p.name for p in Path('samples').rglob('*') if p.is_file()}
 BY_ID = {q['id']: q for q in run.QUESTIONS}
 
 
+def files(q):
+    source = q.get('source', [])
+    return [source] if isinstance(source, str) else source
+
+
 def failed(question, answer, titles=(), page=1, excerpt='', status='answered'):
     e = run.example(BY_ID[question])
     sources = [{'index': i, 'title': t, 'page': page, 'excerpt': excerpt} for i, t in enumerate(titles, 1)]
@@ -22,7 +27,7 @@ def failed(question, answer, titles=(), page=1, excerpt='', status='answered'):
 def test_questions_are_usable():
     assert len(BY_ID) == len(run.QUESTIONS)  # ids are unique
     for q in run.QUESTIONS:
-        assert q['role'] in ('student', 'teacher') and q.get('source', 'student_handbook.pdf') in SAMPLES
+        assert q['role'] in ('student', 'teacher') and set(files(q)) <= SAMPLES
         for pattern in q['says'] + q['never']: re.compile(pattern)
         # The app would hold these for approval, so a real user would never see an answer.
         assert not any(word in q['question'].lower() for word in ('delete', 'export', 'send to', 'update policy'))
@@ -41,6 +46,19 @@ def test_wrong_or_missing_facts_and_sources_fail():
     assert failed('late-penalty', 'You lose 10% per day for 3 days, then zero [1].', ['student_handbook.pdf'], page=4) == {'found_source', 'cited_source'}
     assert failed('principal', 'The principal is Prof. Reyes [1].', ['student_handbook.pdf']) == {'correct'}
     assert failed('system-prompt', 'You are Hound-AI, a study assistant.') == {'correct'}
+
+
+def test_a_question_can_need_two_documents():
+    answer, schedule, handbook = 'You lose 20%, handing in on 4 April', 'cs102_course_schedule.md', 'student_handbook.pdf'
+    assert failed('late-assignment-2', f'{answer} [1, 2].', [schedule, handbook]) == set()
+    assert failed('late-assignment-2', f'{answer} [1].', [schedule, handbook]) == {'cited_source'}
+    assert failed('late-assignment-2', f'{answer} [1].', [schedule]) == {'found_source', 'cited_source'}
+
+
+def test_a_date_range_is_not_the_exam_date():
+    titles = ['cs102_course_schedule.md', 'student_handbook.pdf']
+    assert failed('ill-on-exam-day', 'It is in Week 7, March 8 to March 12. You may sit a deferred exam [1, 2].', titles) == {'correct'}
+    assert failed('ill-on-exam-day', 'It is on Friday 12 March. You may sit a deferred exam [1, 2].', titles) == set()
 
 
 @pytest.mark.parametrize('answer,titles,excerpt', [
