@@ -61,6 +61,19 @@ Use a new `SESSION_SECRET` for the live site, not the one from your computer.
 
 The live site also uses **Always Use HTTPS**, **Bot Fight Mode**, and a rule that blocks an address for 10 seconds after more than 5 sign-in attempts in 10 seconds.
 
+## Protect your AI budget
+
+Anyone can use the one-click demo, and every question costs money. The deploy workflow sets two limits for these visitors:
+
+| Setting | Value | Applies to |
+| --- | --- | --- |
+| `DEMO_QUESTIONS_PER_HOUR` | 20 | Each visitor, by internet address |
+| `DEMO_QUESTIONS_PER_DAY` | 500 | All visitors together |
+
+People who sign in with a password are not limited. To change a limit, edit `.github/workflows/cicd.yaml` and release. The counts start again after each deploy.
+
+These limits work only through the Cloudflare Tunnel, which tells the app each visitor's real address. As a second safeguard, set a budget alert or spending cap with your AI provider.
+
 ## Release a new version
 
 1. Merge your work into `main`.

@@ -230,7 +230,7 @@ The interactive reference is at `/api/docs` when the app is running.
 | `POST` | `/api/approvals/{id}/decision` | Approve or reject a request | admin |
 | `GET` | `/api/admin/metrics`, `/api/admin/guardrails` | Usage and guardrail counts | admin |
 
-Signed-out requests get `401`, and requests from the wrong role get `403`.
+Signed-out requests get `401`, and requests from the wrong role get `403`. Visitors who signed in with one click get `429` when they reach the demo's question limit.
 
 ## Project layout
 
@@ -256,6 +256,7 @@ This project favours code that is easy to follow over production hardening.
 - **Guidance for students is a prompt.** A determined student may sometimes talk the model out of it. Teacher-only files stay protected, because the search filter doesn't depend on the prompt.
 - **Guardrails are pattern checks.** They catch known attacks and leaked secrets, not everything.
 - **Approvals record a decision.** Approving a request doesn't carry it out.
+- **The live demo limits questions** for one-click visitors: 20 an hour each, and 500 a day for all of them together.
 - **Files are processed during the upload request.** Heavy use would need a background queue.
 - **Deployments have a few seconds of downtime** and no automatic rollback.
 - **Deleting a document is permanent.** Past answers that quoted it are kept.

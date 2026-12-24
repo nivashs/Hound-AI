@@ -38,6 +38,9 @@ class Settings(BaseSettings):
     demo_password:str=''  # used only by scripts/init_db.py to seed demo accounts
     demo_login:bool=False  # one-click sign-in as any demo account (no password); for demos only
     demo_login_roles:str=''  # comma-separated roles allowed one-click sign-in when demo_login is off, e.g. student,teacher
+    demo_questions_per_hour:int=0  # for each visitor who signed in with one click; 0 = no limit (app/limits.py)
+    demo_questions_per_day:int=0  # for all of those visitors together; 0 = no limit
+    visitor_ip_header:str=''  # the header that holds the visitor's address, only when a trusted proxy always sets it
 
 
 @lru_cache
