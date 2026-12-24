@@ -51,7 +51,7 @@ infra/schema.sql    Tables: documents, chat_messages, approvals, feedback, audit
 scripts/reindex.py  Embeds every passage again in place; run it after changing worker.ingest.searchable()
 scripts/init_db.py  Applies infra/schema.sql and seeds the demo accounts from DEMO_PASSWORD (safe to rerun)
 test/test_access.py Automated tests (pytest; Pinecone, Bedrock, Gemini and Postgres stubbed)
-evals/              Answer-quality check: questions.json (55 questions with rules) and run.py, which scores the real app in LangSmith
+evals/              Answer-quality check: questions.json (55 questions with rules) and run.py, which scores the real app (in LangSmith with --record)
 test.py, test/bedrock_test.py, test/gemini_test.py  Manual smoke scripts that call real AWS or Gemini (not collected by pytest)
 samples/            24 fictional documents (everyone / teachers-only / edge-cases) and a test script; rebuilt by samples/build_samples.py. The live demo uses them, and evals/ depends on their facts
 docs/               Guides (setup, deployment, browse-the-database), screenshots/ (retake them when the UI changes), and the overview PDF with its source and build script
@@ -89,7 +89,7 @@ pip install -r requirements-dev.txt && pytest -q
 
 Tests live in `test/test_*.py` and must not call real AWS, Gemini, Pinecone or Postgres; stub them like `test/test_access.py` does. Any change to roles, audiences, the search filter or route permissions needs a test there.
 
-After changing a prompt, model, chunking, `MIN_RELEVANCE` or `SEARCH_LIMIT`, also run `python evals/run.py --name <change> --repeat 3` and compare it with the previous run in LangSmith (the journal names the current baseline). It calls the real models and index, so it is not part of CI. Keep each question's `id` when you edit it, because LangSmith matches runs by it.
+After changing a prompt, model, chunking, `MIN_RELEVANCE` or `SEARCH_LIMIT`, also run `python evals/run.py --repeat 3` and compare the score with the current baseline, which the journal gives. Add `--record <change>` only for a run worth keeping: it uses 165 LangSmith traces, and the monthly limit has run out before. `--only <ids>` asks just some questions, which is cheaper while you work. It calls the real models and index, so it is not part of CI. Keep each question's `id` when you edit it, because LangSmith matches runs by it.
 
 ## Branches and deployment
 

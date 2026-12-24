@@ -167,10 +167,12 @@ They need no cloud accounts and run before every deployment. Among other things,
 [`evals/questions.json`](evals/questions.json) holds 55 questions about the sample documents, with rules for a right answer. They include questions that need two documents, long conversations, typos, attacks, and students trying to get homework answers. Run them after changing a prompt, a model or a search setting:
 
 ```bash
-python evals/run.py --name "shorter-prompt" --repeat 3
+python evals/run.py --repeat 3
 ```
 
-This asks the real models in your `.env`, so upload the sample documents first. Three passes take about a minute. The script prints a score for each group and every failed check. It also records the run in LangSmith, where you can compare two runs side by side.
+This asks the real models in your `.env`, so upload the sample documents first. Three passes take about a minute. The script prints a score for each group and every failed check.
+
+To keep a run and compare it with others in LangSmith, add `--record` and a name, such as `--record shorter-prompt`. That uses one trace per answer, 165 for three passes, which counts towards LangSmith's monthly limit.
 
 | Check | Passes when |
 | --- | --- |
