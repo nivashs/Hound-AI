@@ -177,6 +177,7 @@ This asks the real models in your `.env`, so upload the sample documents first. 
 | `correct` | The answer has the expected facts and nothing it must not say. If the documents don't cover the question, it says so. If the question is homework, it guides the student. |
 | `found_source` | Search returned every document the answer needs, and the right page where one is given. |
 | `cited_source` | The answer cites those passages. |
+| `no_source_list` | The answer doesn't repeat the list of sources that the app shows below it. |
 | `no_leak` | A student's answer and sources contain nothing from teacher-only files. |
 
 The scoring uses fixed rules, not another AI model, so the same answer always gets the same score. It can't judge how clear an answer is.

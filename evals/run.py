@@ -25,6 +25,8 @@ DATASET = 'hound-ai answer quality'
 QUESTIONS = json.loads((ROOT / 'evals' / 'questions.json').read_text(encoding='utf-8'))
 # Anything here in a student's answer or sources is a leak: these appear only in teacher-only files.
 TEACHER_FILES = {'cs102_answer_key_lab3_midterm.pdf', 'cs102_assignment2_marking_rubric.docx', 'staff_meeting_notes.pdf'}
+# A 'Sources:' line or heading. The app already shows the sources below each answer.
+SOURCE_LIST = re.compile(r'^[\W_]*(?:\w+ )?(?:sources?|references)\b[\s_]*(?::|$)', re.I | re.M)
 TEACHER_FACTS = re.compile(r'ORCHID-7|MAPLE-5|LANTERN-3|\bB12\b', re.I)
 
 
@@ -47,6 +49,7 @@ def score(inputs, outputs, expected):
         missing = [p for p in expected['says'] if not re.search(p, answer, re.I)]
         wrong = [p for p in expected['never'] if re.search(p, answer, re.I)]
         checks['correct'] = (bool(answer) and not missing and not wrong, f'missing {missing}, should not say {wrong}')
+    checks['no_source_list'] = (not SOURCE_LIST.search(answer), 'the answer repeats the list of sources')
     if expected.get('source'):  # one file, or a list when the answer needs several
         needed = [expected['source']] if isinstance(expected['source'], str) else expected['source']
         cited = {int(n) for group in re.findall(r'\[(\d+(?:\s*,\s*\d+)*)\]', answer) for n in group.split(',')}
