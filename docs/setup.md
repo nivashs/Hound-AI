@@ -99,6 +99,7 @@ To turn tracing off, set `LANGSMITH_TRACING=false`.
 | `SESSION_SECRET` | A long random string that signs the login cookie. The app won't start without it. |
 | `DEMO_PASSWORD` | The password for the three demo accounts. |
 | `DEMO_LOGIN_ROLES` | Optional. Roles that can sign in with one click, such as `student,teacher`. |
+| `DEMO_QUESTIONS_PER_HOUR`, `DEMO_QUESTIONS_PER_DAY` | Optional. How many questions one-click visitors may ask: each visitor per hour, and all of them per day. 0 means no limit. |
 
 Generate the secret with:
 

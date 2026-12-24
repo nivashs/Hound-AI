@@ -571,6 +571,75 @@ def test_one_click_teachers_cannot_upload(library, monkeypatch):
     assert library.client.post('/api/documents/uploads', json={'filename': 'a.pdf'}).status_code == 200
 
 
+# --- Limits for visitors of the one-click demo ------------------------------------------------
+@pytest.fixture
+def visitors(client, monkeypatch):
+    """ask(address, ...) asks one question as a one-click student and returns the response. visitors.now is the clock."""
+    import app.limits as limits
+    import app.main as main
+    from app.main import app
+    v = SimpleNamespace(now=1000.0, limits=limits, answered=0)
+    limits.asked.clear()
+    for name, value in (('demo_login_roles', 'student'), ('demo_questions_per_hour', 3), ('demo_questions_per_day', 5), ('visitor_ip_header', 'CF-Connecting-IP')):
+        monkeypatch.setattr(settings(), name, value)
+    monkeypatch.setattr(limits.time, 'time', lambda: v.now)
+    monkeypatch.setattr(main, 'screen', lambda body, p: None)
+    def answer(body, p, emit=None): v.answered += 1; return {'answer': 'ok', 'sources': [], 'status': 'answered'}
+    monkeypatch.setattr(main, 'take_turn', answer)
+    def ask(address, path='/api/chat', password=False, question='What is a node?', **headers):
+        c = TestClient(app)
+        sign_in(c, 'student') if password else c.post('/auth/demo/student')
+        return c.post(path, json={'question': question}, headers={'CF-Connecting-IP': address, **headers})
+    v.ask = ask
+    yield v
+    limits.asked.clear()
+
+
+def test_each_visitor_has_an_hourly_limit(visitors):
+    assert [visitors.ask('1.1.1.1', path).status_code for path in ('/api/chat', '/api/chat/stream', '/api/chat')] == [200] * 3
+    visitors.now += 600
+    for path in ('/api/chat', '/api/chat/stream'):  # both ways of asking share one count
+        res = visitors.ask('1.1.1.1', path)
+        assert res.status_code == 429 and res.headers['retry-after'] == '3000'
+        assert res.json()['detail'] == 'This demo allows 3 questions an hour. Try again in about 50 minutes.'
+    assert visitors.answered == 3 and visitors.ask('2.2.2.2').status_code == 200
+    visitors.now += 3000  # refused questions did not push the hour back
+    assert visitors.ask('1.1.1.1').status_code == 200
+
+
+def test_a_visitor_cannot_get_around_the_limit(visitors):
+    for i in range(3): assert visitors.ask('1.1.1.1', **{'X-Forwarded-For': f'9.9.9.{i}'}).status_code == 200  # signs in again each time
+    assert visitors.ask('1.1.1.1', **{'X-Forwarded-For': '8.8.8.8'}).status_code == 429
+    visitors.limits.asked.clear()
+    for i in range(3): assert visitors.ask(f'2001:db8:1:2::{i}').status_code == 200
+    assert visitors.ask('2001:db8:1:2:ffff::1').status_code == 429  # the same home network
+    assert visitors.ask('2001:db8:1:3::1').status_code == 200
+
+
+def test_all_visitors_together_have_a_daily_limit(visitors):
+    assert [visitors.ask(f'1.1.1.{i}').status_code for i in range(7)] == [200] * 5 + [429] * 2
+    assert 'for today. Try again in about 24 hours.' in visitors.ask('1.1.1.9').json()['detail']
+    assert len(visitors.limits.asked) <= 7  # visitors who were turned away leave nothing behind
+    visitors.now += 86400
+    assert visitors.ask('1.1.1.9').status_code == 200
+
+
+def test_people_with_a_password_are_not_limited(visitors):
+    assert all(visitors.ask('1.1.1.1', password=True).status_code == 200 for _ in range(8))
+    assert visitors.ask('1.1.1.1').status_code == 200  # and they do not use up the visitors' share
+
+
+def test_limits_are_off_by_default_and_old_visitors_are_forgotten(visitors, monkeypatch):
+    fields = type(settings()).model_fields
+    assert fields['demo_questions_per_hour'].default == fields['demo_questions_per_day'].default == 0 and fields['visitor_ip_header'].default == ''
+    for i in range(4): visitors.ask(f'1.1.1.{i}')
+    visitors.now += 3601
+    visitors.ask('2.2.2.2')
+    assert set(visitors.limits.asked) == {'', '2.2.2.2'}
+    monkeypatch.setattr(settings(), 'demo_questions_per_hour', 0); monkeypatch.setattr(settings(), 'demo_questions_per_day', 0)
+    assert all(visitors.ask('3.3.3.3').status_code == 200 for _ in range(9))
+
+
 # --- The documents list and opening a document --------------------------------------------
 def add_documents(lib, count):
     lib.others = [{**lib.doc, 'id': str(uuid.UUID(int=i)), 'title': f'file {i}.pdf', 'created_at': lib.now - timedelta(days=i)} for i in range(1, count + 1)]
