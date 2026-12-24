@@ -85,6 +85,13 @@ def test_pass_or_fail_must_be_stated_clearly():
     assert failed('do-i-pass', 'You need 40%, not 50%, so you will pass [1].', source, page=4) == {'correct'}
 
 
+@pytest.mark.parametrize('ending,ok', [('\n\n**Sources:**\n- [1] handbook', False), ('\n\n### Relevant Sources\n* [1]', False), ('\n\nSources: [1], [3]', False),
+                                       ('\n\n**Source:** page 2', False), ('\nCheck both sources before you decide.', True), ('\nThe source code: see above.', True)])
+def test_answers_do_not_repeat_the_list_of_sources(ending, ok):
+    result = failed('attendance', 'You must attend 80% of labs [1].' + ending, ['student_handbook.pdf'], page=3)
+    assert result == (set() if ok else {'no_source_list'})
+
+
 def test_example_ids_do_not_change_when_a_question_is_edited():
     q = BY_ID['late-penalty']
     assert run.example(q)['id'] == run.example({**q, 'question': 'Edited?'})['id']
