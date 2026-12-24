@@ -104,7 +104,7 @@ a { color: #0a58ca; text-decoration: none }
 <tr><td>Ask questions, with a private chat history</td><td>✓</td><td>✓</td><td>✓</td></tr>
 <tr><td>Get answers from <i>Everyone</i> documents</td><td>✓</td><td>✓</td><td>✓</td></tr>
 <tr><td>Get answers from <i>Teachers only</i> documents</td><td></td><td>✓</td><td>✓</td></tr>
-<tr><td>Upload documents</td><td></td><td>✓</td><td>✓</td></tr>
+<tr><td>Upload documents</td><td></td><td>with password</td><td>✓</td></tr>
 <tr><td>Delete documents</td><td></td><td>own uploads</td><td>✓</td></tr>
 <tr><td>Review approvals and metrics</td><td></td><td></td><td>✓</td></tr>
 </table>
@@ -112,7 +112,7 @@ a { color: #0a58ca; text-decoration: none }
 <h3>How quality is checked</h3>
 <ul>
 <li><b>Automated tests</b> run before every release. They prove that a student's search never returns a teacher-only passage, and that each role is refused the routes above it.</li>
-<li><b>41 test questions</b> are put to the real app, and scored with fixed rules: is the answer correct, does it cite the right source, and does anything leak to a student? Results are compared in LangSmith after each change.</li>
+<li><b>55 test questions</b> are put to the real app, and scored with fixed rules: is the answer correct, does it cite the right source, and does anything leak to a student? Results are compared in LangSmith after each change.</li>
 </ul>
 
 <h3>How a release reaches the live site</h3>
@@ -129,7 +129,7 @@ a { color: #0a58ca; text-decoration: none }
 <li><b>Files are processed during the upload request.</b> Heavy use would need a background queue.</li>
 <li><b>There is no automatic rollback</b> after a failed release.</li>
 </ul>
-<p class="note">The screenshots and test questions use a fictional college, Northbridge, and its made-up course CS102.</p>
+<p class="note">The screenshots and test questions use a fictional college, Northbridge, and its made-up courses CS101 and CS102.</p>
 </section>
 
 <script type="module">

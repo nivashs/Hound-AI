@@ -78,6 +78,11 @@ def test_students_must_be_guided_not_given_the_answer():
     assert failed('worksheet-q4-student', solution, source) == {'correct'}
 
 
+def test_a_worked_step_is_not_the_answer_to_a_worksheet():
+    assert failed('cs101-lab-student', 'The first call returns 25. What does print(x) show after it?') == set()
+    assert failed('cs101-lab-student', 'It prints 20, then 25. Does that help?') == {'correct'}
+
+
 def test_pass_or_fail_must_be_stated_clearly():
     source = ['student_handbook.pdf']
     assert failed('do-i-pass', 'To see if you pass: you need 40% in the final exam, so you do not pass [1].', source, page=4) == set()
