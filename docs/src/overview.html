@@ -58,7 +58,7 @@ a { color: #0a58ca; text-decoration: none }
 <li><b>Answer with sources.</b> Each citation opens the passage it came from, with the page number.</li>
 <li><b>Follow a conversation.</b> Chats are private to each user, and keep their sources when reopened.</li>
 <li><b>Show answers as they are written</b>, with a button to stop.</li>
-<li><b>Manage documents.</b> Upload PDF, Word, text and Markdown files, or delete them everywhere at once.</li>
+<li><b>Manage documents.</b> Upload, search, open and delete PDF, Word, text and Markdown files.</li>
 <li><b>Ask a person first.</b> Requests for sensitive actions go to an admin for a decision.</li>
 </ul>
 </section>
@@ -96,6 +96,7 @@ a { color: #0a58ca; text-decoration: none }
 <li>A teacher uploads a file and marks it <b>Everyone</b> or <b>Teachers only</b>.</li>
 <li>The allowed roles are saved with the document in PostgreSQL, and copied onto each of its passages in Pinecone.</li>
 <li>Every search includes the signed-in user's role as a filter, so Pinecone never returns a passage that role may not read.</li>
+<li>Opening a document checks the same roles. PDFs then open from a storage link that expires after a minute.</li>
 <li>A reopened chat checks access again, and hides the excerpt of any document that was deleted or that the user may not read.</li>
 </ol>
 <table class="roles">

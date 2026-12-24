@@ -105,7 +105,8 @@ Access is enforced in the data, not by asking the model to keep a secret.
 1. A teacher uploads a file and marks it **Everyone** or **Teachers only**.
 2. The allowed roles are saved with the document in PostgreSQL, and copied onto each of its passages in Pinecone.
 3. Every search includes the signed-in user's role as a filter, so Pinecone never returns a passage that role may not read.
-4. A reopened chat checks access again, and hides the excerpt of any document that was deleted or that the user may not read.
+4. Opening a document checks the same roles. PDFs then open from a storage link that expires after a minute.
+5. A reopened chat checks access again, and hides the excerpt of any document that was deleted or that the user may not read.
 
 | | Student | Teacher | Admin |
 | --- | :---: | :---: | :---: |
@@ -217,7 +218,8 @@ The interactive reference is at `/api/docs` when the app is running.
 | `POST` | `/api/chat` | Ask a question and get the whole answer at once | signed in |
 | `GET` | `/api/conversations/{id}/messages` | Load one of your own chats, with its sources | signed in |
 | `POST` | `/api/feedback` | Rate an answer | signed in |
-| `GET` | `/api/documents` | List the documents your role may read | signed in |
+| `GET` | `/api/documents` | List the documents your role may read, by page and name | signed in |
+| `GET` | `/documents/{id}` | Open or download a document your role may read | signed in |
 | `POST` | `/api/documents/uploads` | Get an upload link and choose the audience | teacher, admin |
 | `POST` | `/api/documents/complete` | Process an uploaded file | teacher, admin |
 | `DELETE` | `/api/documents/{id}` | Delete a document everywhere | admin, or the teacher who uploaded it |
