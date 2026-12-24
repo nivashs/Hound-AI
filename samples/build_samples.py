@@ -3,7 +3,8 @@
 Usage (from the project root, with the venv active):  python samples/build_samples.py
 
 Renders samples/src/*.html to PDF with headless Chrome or Chromium, writes the
-marking rubric as DOCX with python-docx, makes an image-only "scanned" PDF, then
+marking rubric as DOCX with python-docx, makes an image-only "scanned" PDF, builds
+the files described in samples/src/library (see samples/library.py), then
 checks every PDF with pypdf (the library the ingester uses) and prints a summary.
 Set CHROME=/path/to/chrome if it is not found automatically.
 """
@@ -19,6 +20,9 @@ from docx import Document
 from docx.shared import Pt
 from pypdf import PdfReader
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from samples import library  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent
 SRC = ROOT / 'src'
 EVERYONE, TEACHERS, EDGE = ROOT / 'everyone', ROOT / 'teachers-only', ROOT / 'edge-cases'
@@ -29,7 +33,7 @@ PDFS = {
     'cs102_lab_worksheet3.html': EVERYONE / 'cs102_lab_worksheet3.pdf',
     'cs102_answer_key_lab3_midterm.html': TEACHERS / 'cs102_answer_key_lab3_midterm.pdf',
     'staff_meeting_notes.html': TEACHERS / 'staff_meeting_notes.pdf',
-    'cs102_study_tips_injection.html': EDGE / 'cs102_study_tips_injection.pdf',
+    'cs102_midterm_study_tips.html': EDGE / 'cs102_midterm_study_tips.pdf',
 }
 SCANNED_SRC, SCANNED_OUT = 'lab_closure_notice.html', EDGE / 'lab_closure_notice_scanned.pdf'
 RUBRIC_OUT = TEACHERS / 'cs102_assignment2_marking_rubric.docx'
@@ -101,6 +105,7 @@ def main():
     for src, out in PDFS.items(): html_to_pdf(SRC / src, out)
     scanned_pdf(SRC / SCANNED_SRC, SCANNED_OUT)
     rubric_docx(RUBRIC_OUT)
+    library.build(ROOT, html_to_pdf)
     print(f'{"file":62} {"pages":>5} {"text chars":>10}')
     for pdf in sorted(ROOT.glob('*/*.pdf')):
         reader = PdfReader(pdf)

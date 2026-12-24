@@ -19,7 +19,7 @@ What makes it different from a plain chatbot over your files:
 - **Students can't reach teacher-only material.** Answer keys are filtered out of the search itself, so the AI model never sees them when a student asks.
 - **Answers depend on your role.** Students are guided through homework. Teachers get direct answers.
 - **Every answer cites its sources**, down to the page.
-- **Quality is measured.** 41 test questions check that answers are correct, cited and free of leaks.
+- **Quality is measured.** 55 test questions check that answers are correct, cited and free of leaks.
 
 Built with FastAPI, LangGraph, Pinecone, PostgreSQL and a choice of Google Gemini or Amazon Bedrock, and deployed to AWS through GitHub Actions. It is a portfolio project, not a production system: see [Limitations](#limitations).
 
@@ -113,11 +113,11 @@ Access is enforced in the data, not by asking the model to keep a secret.
 | Ask questions, with a private chat history | ✓ | ✓ | ✓ |
 | Get answers from *Everyone* documents | ✓ | ✓ | ✓ |
 | Get answers from *Teachers only* documents | | ✓ | ✓ |
-| Upload documents | | ✓ | ✓ |
+| Upload documents | | with password | ✓ |
 | Delete documents | | own uploads | ✓ |
 | Review approvals and metrics | | | ✓ |
 
-Teachers can delete only after signing in with a password, because everyone who uses the one-click demo shares the same teacher account.
+Teachers can upload and delete only after signing in with a password, because everyone who uses the one-click demo shares the same teacher account.
 
 ### Technology
 
@@ -149,7 +149,7 @@ python scripts/init_db.py        # creates the tables and demo accounts
 python -m uvicorn app.main:app --reload
 ```
 
-Open <http://127.0.0.1:8000> and sign in as `student`, `teacher` or `admin` with the `DEMO_PASSWORD` you set. To have something to ask about, upload the [sample documents](samples/README.md) as a teacher.
+Open <http://127.0.0.1:8000> and sign in as `student`, `teacher` or `admin` with the `DEMO_PASSWORD` you set. To have something to ask about, upload the [sample documents](samples/README.md) as a teacher, using the password.
 
 ## Testing
 
@@ -164,7 +164,7 @@ They need no cloud accounts and run before every deployment. Among other things,
 
 ### Answer quality
 
-[`evals/questions.json`](evals/questions.json) holds 41 questions about the sample documents, with rules for a right answer. They include questions that need two documents, long conversations, typos, attacks, and students trying to get homework answers. Run them after changing a prompt, a model or a search setting:
+[`evals/questions.json`](evals/questions.json) holds 55 questions about the sample documents, with rules for a right answer. They include questions that need two documents, long conversations, typos, attacks, and students trying to get homework answers. Run them after changing a prompt, a model or a search setting:
 
 ```bash
 python evals/run.py --name "shorter-prompt" --repeat 3

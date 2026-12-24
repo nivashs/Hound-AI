@@ -63,7 +63,7 @@ class Feedback(BaseModel):
 def home(request:Request):
     user=request.session.get('user')
     if not user: return RedirectResponse('/login',303)
-    return templates.TemplateResponse('index.html',{'request':request,'user':user})
+    return templates.TemplateResponse('index.html',{'request':request,'user':user,'can_upload':principal(request).may_upload})
 
 @app.get('/login',response_class=HTMLResponse)
 def login_page(request:Request):
@@ -87,8 +87,12 @@ def ready():
 
 
 
+def uploader(p:Principal=Depends(require('teacher','admin'))):
+    if not p.may_upload: raise HTTPException(403,'The one-click demo account cannot upload. Sign in with the password to add documents.')
+    return p
+
 @app.post('/api/documents/uploads')
-def create_upload(body:Upload,p:Principal=Depends(require('teacher','admin'))):
+def create_upload(body:Upload,p:Principal=Depends(uploader)):
     suffix=Path(body.filename).suffix.lower()
     if suffix not in {'.pdf','.docx','.txt','.md'}:
         raise HTTPException(400,'Allowed types: PDF, DOCX, TXT, MD')
@@ -110,7 +114,7 @@ class CompleteUpload(BaseModel):
     document_id:uuid.UUID
 
 @app.post('/api/documents/complete')
-def complete_upload(body:CompleteUpload,p:Principal=Depends(require('teacher','admin'))):
+def complete_upload(body:CompleteUpload,p:Principal=Depends(uploader)):
     with connection() as conn:
         row=conn.execute("""SELECT s3_key,status FROM documents WHERE id=%s AND tenant_id=%s""",
                          (body.document_id,p.tenant)).fetchone()

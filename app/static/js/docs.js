@@ -12,7 +12,7 @@ async function loadDocs(){
     docsPage=r.page; // the server returns the last page when this one no longer exists
     const pages=Math.max(1,Math.ceil(r.total/PAGE_SIZE)),first=(docsPage-1)*PAGE_SIZE+1;
     $('docs').replaceChildren(...r.documents.map(docRow));
-    if(!r.total)$('docs').append(el('li','doc-empty',q?`No documents match "${q}".`:'No documents yet. Upload the first one above.'));
+    if(!r.total)$('docs').append(el('li','doc-empty',q?`No documents match "${q}".`:'No documents yet.'));
     $('docCount').textContent=r.total?`${first}–${first+r.documents.length-1} of ${r.total}`:'';
     $('docPage').textContent=`Page ${docsPage} of ${pages}`;
     $('docPrev').disabled=docsPage===1;$('docNext').disabled=docsPage===pages;
@@ -52,7 +52,7 @@ $('docNext').onclick=()=>turnPage(1);
 let searchTimer=0;
 $('docSearch').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>goTo(1),250)};
 
-$('uploadForm').onsubmit=async e=>{
+if($('uploadForm'))$('uploadForm').onsubmit=async e=>{
   e.preventDefault();
   const f=$('file').files[0],button=$('uploadButton');if(!f||button.disabled)return;
   if(f.size>10485760)return toast('Maximum file size is 10 MB');

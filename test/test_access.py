@@ -394,6 +394,7 @@ class Library:
         params, doc = [str(p) if isinstance(p, uuid.UUID) else p for p in params], self.doc
         if 'audit_events' in sql:
             self.audits.append(params[2]); found = None
+        elif sql.startswith('INSERT'): found = None
         elif 'allowed_groups &&' in sql: return self.readable(sql, *params)
         else:
             wanted = dict(zip(re.findall(r'(\w+)=%s', sql.split('WHERE')[1]), params))
@@ -537,12 +538,37 @@ def test_a_document_deleted_during_processing_is_never_searchable(library, monke
     assert library.doc is None if broken is None else library.doc['status'] == 'retired'
 
 
+def test_passages_are_embedded_with_the_name_of_their_document(library, monkeypatch):
+    library.doc.update(status='pending', title='cs101_course_outline.docx', s3_key=KEY)
+    library.chunks['tenant-college'].clear()
+    embedded, stored = [], []
+    monkeypatch.setattr(library.ingest, 'embed', lambda text: embedded.append(text) or [0.1])
+    monkeypatch.setattr(library, 'upsert', lambda vectors, namespace: stored.extend(vectors))
+    sign_in(library.client, 'teacher')
+    assert library.complete().json() == {'status': 'ready'}
+    assert embedded == ['cs101 course outline\nThe launch word is pineapple.']
+    assert [v['metadata']['text'] for v in stored] == ['The launch word is pineapple.']  # shown and cited without it
+
+
 def test_processing_still_ends_ready(library):
     library.doc.update(status='pending')
     library.chunks['tenant-college'].clear()
     sign_in(library.client, 'teacher')
     assert library.complete().json() == {'status': 'ready'}
     assert library.doc['status'] == 'ready' and list(library.chunks['tenant-college']) == [f'{DOC}:1:0']
+
+
+def test_one_click_teachers_cannot_upload(library, monkeypatch):
+    monkeypatch.setattr(settings(), 'demo_login_roles', 'student,teacher')
+    library.client.post('/auth/demo/teacher')
+    page = library.client.get('/').text
+    assert 'uploadForm' not in page and 'Uploading is off' in page and 'id="docs"' in page
+    library.doc['status'] = 'pending'
+    assert library.client.post('/api/documents/uploads', json={'filename': 'a.pdf'}).status_code == 403
+    assert library.complete().status_code == 403 and library.doc['status'] == 'pending' and not library.links
+    sign_in(library.client, 'teacher')  # the same account with its password
+    assert 'uploadForm' in library.client.get('/').text
+    assert library.client.post('/api/documents/uploads', json={'filename': 'a.pdf'}).status_code == 200
 
 
 # --- The documents list and opening a document --------------------------------------------
