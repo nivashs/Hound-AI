@@ -120,7 +120,7 @@ def main():
     model = s.gemini_chat_model if s.chat_provider == 'gemini' else s.bedrock_chat_model
     results = client.evaluate(ask, data=sync(client), evaluators=[evaluator], experiment_prefix=args.name,
                               num_repetitions=args.repeat, max_concurrency=4,
-                              metadata={'commit': commit, 'chat_model': model, 'embed_provider': s.embed_provider, 'min_relevance': s.min_relevance})
+                              metadata={'commit': commit, 'chat_model': model, 'embed_provider': s.embed_provider, 'min_relevance': s.min_relevance, 'search_limit': s.search_limit})
     serious = report(list(results))
     flush()
     return 1 if serious else 0

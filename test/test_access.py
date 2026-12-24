@@ -53,7 +53,7 @@ class FakeIndex:
     chunks = CHUNKS
 
     def query(self, vector, top_k, include_metadata, namespace, filter):
-        self.namespace, self.filter = namespace, filter
+        self.namespace, self.filter, self.top_k = namespace, filter, top_k
         return SimpleNamespace(matches=[SimpleNamespace(id=c['id'], score=0.9, metadata=c['metadata'])
                                         for c in self.chunks if passes(c['metadata'], filter)])
 
@@ -105,8 +105,15 @@ def test_student_with_only_teacher_material_gets_no_evidence(cloud):
 def test_role_specific_prompts(cloud):
     chat(person('student'), 'Explain the second law')
     assert 'tutor' in cloud.bedrock.system and 'do not give final answers' in cloud.bedrock.system
+    assert 'direct answers to questions about policies' in cloud.bedrock.system
     chat(person('teacher'), 'Explain the second law')
     assert 'Answer directly' in cloud.bedrock.system
+
+
+def test_the_number_of_passages_comes_from_the_settings(cloud, monkeypatch):
+    monkeypatch.setattr(settings(), 'search_limit', 3)
+    chat(person('student'), 'Explain the second law')
+    assert cloud.index.top_k == 3
 
 
 def test_audiences_map_to_allowed_groups():
