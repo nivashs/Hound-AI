@@ -746,15 +746,16 @@ def test_a_turn_stopped_before_any_text_is_not_saved(stream, monkeypatch):
 
 def test_closing_the_stream_tells_the_writer_to_stop():
     async def close_after_the_first_piece():
-        still_reading, closed = [], threading.Event()
+        still_reading, sent, closed = [], threading.Event(), threading.Event()
         def work(emit):
-            still_reading.append(emit('first piece'))
+            still_reading.append(emit('first piece')); sent.set()
             assert closed.wait(5)
             still_reading.append(emit('second piece')); finished.set()
             return {}
         finished = threading.Event()
         stream = events(work)
         assert 'first piece' in await anext(stream)
+        assert await asyncio.to_thread(sent.wait, 5)  # the piece can arrive before emit() has returned
         await stream.aclose(); closed.set()
         assert await asyncio.to_thread(finished.wait, 5)
         return still_reading
