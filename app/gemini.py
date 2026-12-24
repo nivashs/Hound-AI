@@ -1,12 +1,22 @@
 from functools import lru_cache
+from threading import Lock
 from google import genai
 from google.genai import types
 from app.config import settings
 from app.observability import trace, record_llm
 
 
-@lru_cache
+creating = Lock()
+
+
 def client():
+    # One at a time: lru_cache lets simultaneous first calls each create a client, and the SDK closes the
+    # ones that are not kept while their requests are still running.
+    with creating: return create_client()
+
+
+@lru_cache
+def create_client():
     key = settings().gemini_api_key
     if not key:
         raise RuntimeError('GEMINI_API_KEY is not set, but CHAT_PROVIDER or EMBED_PROVIDER is gemini.')

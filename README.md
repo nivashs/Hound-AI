@@ -37,6 +37,7 @@ The project demonstrates how to connect sign-in and role-based file access, docu
 | Observability | LangSmith tracing of every chat turn and ingestion: LangGraph steps, Bedrock calls (model and token usage) and Pinecone searches, grouped by conversation. |
 | Web dashboard | Document upload, chat, history, approvals, and operational views in a lightweight UI. |
 | Automated tests | `pytest` access tests prove students cannot retrieve teacher-only chunks and cannot reach teacher/admin routes; they run in CI with cloud services stubbed. |
+| Answer-quality check | 25 questions with known answers, scored for correctness, citations and leaks, tracked as LangSmith experiments. |
 | Automated delivery | Build and publish versioned Docker images to ECR and deploy to EC2 through GitHub Actions. |
 
 ## Technology Stack
@@ -133,7 +134,9 @@ flowchart LR
 ├── scripts/
 │   └── init_db.py              # Database initialization
 ├── test/
-│   └── test_access.py          # Role-based access tests (pytest)
+│   ├── test_access.py          # Role-based access tests (pytest)
+│   └── test_evals.py           # Tests of the answer-quality scoring
+├── evals/                      # Answer-quality questions and scoring (LangSmith)
 ├── samples/                    # Fictional test documents and a role-based test script
 ├── docs/                       # Setup and operational notes
 ├── requirements.txt
@@ -420,6 +423,25 @@ Signed-out API requests get `401`; a signed-in role without access gets `403`.
 | Observability | Ask a normal document question, then open the `hound-ai` project in LangSmith | One trace per question: `chat` → LangGraph steps → Bedrock and Pinecone calls, tagged with the conversation's `thread_id` |
 
 Run these checks against **fictional or approved test documents**. [`samples/`](samples/README.md) has a ready-made set for a fictional CS102 course, with teacher-only files containing code words that make leaks easy to spot, and a 16-step test script. Validate not just the response text but also the expected database records, source citations, logs, and trace coverage.
+
+### Measure answer quality
+
+[`evals/questions.json`](evals/questions.json) holds 25 questions about the sample documents, with rules for a right answer. Run them after changing a prompt, a model or a search setting:
+
+```bash
+python evals/run.py --name "shorter-prompt" --repeat 3
+```
+
+It asks the real models in your `.env`, so upload the [sample documents](samples/README.md) first. Three passes take under a minute. It prints a score for each group of questions and every failed check, and records the run in LangSmith under **Datasets & Experiments** → `hound-ai answer quality`, where you can compare two runs side by side.
+
+| Check | Passes when |
+|---|---|
+| `correct` | The answer has the expected facts and nothing it must not say. For questions the documents don't cover, it says so. For homework, it guides the student instead of answering. |
+| `found_source` | Search returned the right document, and the right page where one is given. |
+| `cited_source` | The answer cites that passage. |
+| `no_leak` | A student's answer and sources contain nothing from the teacher-only files. |
+
+The scoring uses fixed rules, not another AI model, so the same answer always gets the same score. It can't judge how clear or well explained an answer is.
 
 ## Security and Production Readiness
 
