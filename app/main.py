@@ -18,6 +18,7 @@ from app.db import connection, audit
 from app.rag import chat
 from app.streaming import events
 from app.guardrails import check_input, classify_input
+from app.limits import asker
 from app.memory import history, save_turn, list_messages
 from app.vector import delete_document
 from app import viewer
@@ -220,11 +221,11 @@ def take_turn(body:Ask,p:Principal,emit=None):
     return {**result,'conversation_id':str(conversation_id)}
 
 @app.post('/api/chat')
-def ask(body:Ask,p:Principal=Depends(principal)):
+def ask(body:Ask,p:Principal=Depends(asker)):
     return screen(body,p) or take_turn(body,p)
 
 @app.post('/api/chat/stream')
-def ask_stream(body:Ask,p:Principal=Depends(principal)):
+def ask_stream(body:Ask,p:Principal=Depends(asker)):
     """The same answer as /api/chat, as server-sent events: 'delta' pieces, then 'done' with the full reply, or 'error'."""
     held=screen(body,p)
     # no-transform keeps proxies such as Cloudflare from collecting the pieces to compress them.

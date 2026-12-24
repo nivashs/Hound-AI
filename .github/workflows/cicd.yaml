@@ -277,6 +277,8 @@ jobs:
           CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
           DEMO_LOGIN: "false"  # "true" lets anyone sign in as any demo role, including admin, with one click
           DEMO_LOGIN_ROLES: student,teacher  # one-click sign-in for these roles only; admin still needs the password
+          DEMO_QUESTIONS_PER_HOUR: "20"  # for each one-click visitor; every question costs money
+          DEMO_QUESTIONS_PER_DAY: "500"  # for all one-click visitors together
 
           # Application
           HITL_ENABLED: ${{ secrets.HITL_ENABLED }}
@@ -286,9 +288,9 @@ jobs:
           set -euo pipefail
 
           if [ "$TUNNEL_ONLY" = true ]; then
-            BIND=127.0.0.1; export COOKIE_SECURE=true FORWARDED_ALLOW_IPS='*'
+            BIND=127.0.0.1; export COOKIE_SECURE=true FORWARDED_ALLOW_IPS='*' VISITOR_IP_HEADER=CF-Connecting-IP
           else
-            BIND=0.0.0.0; export COOKIE_SECURE=false FORWARDED_ALLOW_IPS=127.0.0.1
+            BIND=0.0.0.0; export COOKIE_SECURE=false FORWARDED_ALLOW_IPS=127.0.0.1 VISITOR_IP_HEADER=
           fi
 
           # The app and the Cloudflare Tunnel share a private Docker network.
@@ -325,6 +327,9 @@ jobs:
             -e FORWARDED_ALLOW_IPS \
             -e DEMO_LOGIN \
             -e DEMO_LOGIN_ROLES \
+            -e DEMO_QUESTIONS_PER_HOUR \
+            -e DEMO_QUESTIONS_PER_DAY \
+            -e VISITOR_IP_HEADER \
             -e HITL_ENABLED \
             -e MEMORY_TURNS \
             --network hound-net \
