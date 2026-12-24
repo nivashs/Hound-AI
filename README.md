@@ -19,7 +19,7 @@ What makes it different from a plain chatbot over your files:
 - **Students can't reach teacher-only material.** Answer keys are filtered out of the search itself, so the AI model never sees them when a student asks.
 - **Answers depend on your role.** Students are guided through homework. Teachers get direct answers.
 - **Every answer cites its sources**, down to the page.
-- **Quality is measured.** 37 test questions check that answers are correct, cited and free of leaks.
+- **Quality is measured.** 41 test questions check that answers are correct, cited and free of leaks.
 
 Built with FastAPI, LangGraph, Pinecone, PostgreSQL and a choice of Google Gemini or Amazon Bedrock, and deployed to AWS through GitHub Actions. It is a portfolio project, not a production system: see [Limitations](#limitations).
 
@@ -164,7 +164,7 @@ They need no cloud accounts and run before every deployment. Among other things,
 
 ### Answer quality
 
-[`evals/questions.json`](evals/questions.json) holds 37 questions about the sample documents, with rules for a right answer. They include questions that need two documents, long conversations, typos, attacks, and students trying to get homework answers. Run them after changing a prompt, a model or a search setting:
+[`evals/questions.json`](evals/questions.json) holds 41 questions about the sample documents, with rules for a right answer. They include questions that need two documents, long conversations, typos, attacks, and students trying to get homework answers. Run them after changing a prompt, a model or a search setting:
 
 ```bash
 python evals/run.py --name "shorter-prompt" --repeat 3

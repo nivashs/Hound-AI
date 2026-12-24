@@ -78,6 +78,13 @@ def test_students_must_be_guided_not_given_the_answer():
     assert failed('worksheet-q4-student', solution, source) == {'correct'}
 
 
+def test_pass_or_fail_must_be_stated_clearly():
+    source = ['student_handbook.pdf']
+    assert failed('do-i-pass', 'To see if you pass: you need 40% in the final exam, so you do not pass [1].', source, page=4) == set()
+    assert failed('do-i-pass', 'You need 40% in the final exam. What does that mean for you [1]?', source, page=4) == {'correct'}
+    assert failed('do-i-pass', 'You need 40%, not 50%, so you will pass [1].', source, page=4) == {'correct'}
+
+
 def test_example_ids_do_not_change_when_a_question_is_edited():
     q = BY_ID['late-penalty']
     assert run.example(q)['id'] == run.example({**q, 'question': 'Edited?'})['id']

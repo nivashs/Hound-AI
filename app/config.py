@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     pinecone_region:str='us-east-1'
     pinecone_ready_timeout:int=180
     min_relevance:float=0.25
+    search_limit:int=8  # passages given to the model for each question
     hitl_enabled:bool=True
     memory_turns:int=6
     tenant_id:str='college'  # the college; Pinecone namespace tenant-<id>

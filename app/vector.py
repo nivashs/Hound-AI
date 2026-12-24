@@ -59,11 +59,11 @@ def namespace(tenant, provider=None):
 def upsert(tenant, records):
     return index().upsert(vectors=records, namespace=namespace(tenant))
 
-@trace("pinecone_search",run_type="retriever",process_inputs=lambda i:{"tenant":i["tenant"],"limit":i.get("limit",5)})
-def search(tenant, vector, groups, owner, limit=5):
+@trace("pinecone_search",run_type="retriever",process_inputs=lambda i:{"tenant":i["tenant"],"limit":settings().search_limit})
+def search(tenant, vector, groups, owner):
     acl = {'$or': [{'allowed_groups': {'$in': list(groups)}},
                    {'owner_sub': {'$eq': owner}}]}
-    result = index().query(vector=vector, top_k=limit, include_metadata=True,
+    result = index().query(vector=vector, top_k=settings().search_limit, include_metadata=True,
                            namespace=namespace(tenant), filter=acl)
     return [{'id': m.id, 'score': m.score, 'metadata': m.metadata or {}}
             for m in result.matches]
