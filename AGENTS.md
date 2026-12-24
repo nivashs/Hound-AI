@@ -145,5 +145,5 @@ After changing a prompt, model, chunking or `MIN_RELEVANCE`, also run `python ev
 
 - **Start with `journal/`:** its latest entry describes the current production setup (AWS, Cloudflare, GitHub settings) and the open items. When you finish a meaningful piece of work, add or extend the entry for that day, with no secrets.
 - `README.md` is the main guide. `docs/setup.md` covers running the app locally, `docs/deployment.md` covers AWS, GitHub and Cloudflare.
-- **The architecture diagrams live in `README.md`** as Mermaid blocks under `<!-- diagram: NAME -->` comments. Change them there when the architecture changes, and keep label lines under about 26 characters, because Mermaid wraps longer ones.
+- **The architecture diagrams live in `README.md`** as Mermaid blocks under `<!-- diagram: NAME -->` comments. Change them there when the architecture changes, and keep label lines under about 26 characters, because Mermaid wraps longer ones. Leave the bottom-right corner empty: GitHub draws its zoom buttons there.
 - **`docs/hound-ai-overview.pdf` is generated.** Edit `docs/src/overview.html`, then run `python docs/build_overview.py`. It copies the diagrams from the README, so rebuild it after changing a diagram too, and look at every page.

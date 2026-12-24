@@ -56,24 +56,26 @@ The screenshots show the live demo with a fictional set of [sample documents](sa
 ```mermaid
 flowchart LR
     B["<b>Browser</b>"]
-    CF["<b>Cloudflare</b><br/>HTTPS, bot and rate limits"]
-    APP["<b>Hound-AI on Amazon EC2</b><br/>FastAPI: sign-in and roles<br/>LangGraph: answers"]
+    APP["<b>Hound-AI</b><br/>FastAPI and LangGraph<br/>on Amazon EC2"]
     PC[("<b>Pinecone</b><br/>searchable passages")]
-    PG[("<b>Neon PostgreSQL</b><br/>accounts, file list, chats")]
+    PG[("<b>PostgreSQL</b><br/>accounts and chats")]
+    AI["<b>Gemini or Bedrock</b><br/>AI models"]
+    LS["<b>LangSmith</b><br/>traces and scores"]
     S3[("<b>Amazon S3</b><br/>original files")]
-    AI["<b>Gemini or Bedrock</b><br/>embeddings and answers"]
-    LS["<b>LangSmith</b><br/>traces and quality scores"]
 
-    B <-->|"questions and answers"| CF
-    CF <-->|"private tunnel"| APP
+    B <-->|"HTTPS, through<br/>Cloudflare"| APP
     APP --> PC
     APP --> PG
-    APP --> S3
     APP --> AI
     APP -.-> LS
+    APP --> S3
     B -->|"direct upload"| S3
+    %% Empty columns on the right: GitHub draws its zoom buttons over that corner.
+    PG ~~~ gap1[" "] ~~~ gap2[" "]
     classDef key fill:#ede9fe,stroke:#5b21b6,stroke-width:2px,color:#1f2328
+    classDef gap fill:none,stroke:none
     class APP key
+    class gap1,gap2 gap
 ```
 
 When a teacher uploads a file, the browser sends it straight to S3, using a link that expires after 5 minutes. The app then extracts the text, splits it into passages, turns each one into a vector and stores it in Pinecone, tagged with the roles that may read it.
@@ -186,14 +188,13 @@ Merging a pull request into `production` releases the app. Work on `main` doesn'
 
 <!-- diagram: release -->
 ```mermaid
-flowchart LR
-    PR["<b>Merge into<br/>production</b>"] --> T["Run the tests"]
-    T --> I["Build the<br/>Docker image"]
-    I --> E[("Store it in<br/>Amazon ECR")]
-    E --> S["Replace the app<br/>on Amazon EC2"]
+flowchart TD
+    PR["<b>Merge into production</b>"] --> T["Run the tests"]
+    T --> I["Build the Docker image,<br/>store it in Amazon ECR"]
+    I --> S["Replace the app<br/>on Amazon EC2"]
     S --> H{"Healthy?"}
+    H -->|no| X["Marked as failed"]
     H -->|yes| L["<b>Live</b>"]
-    H -->|no| X["Marked<br/>as failed"]
     classDef key fill:#ede9fe,stroke:#5b21b6,stroke-width:2px,color:#1f2328
     class L key
 ```
