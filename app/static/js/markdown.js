@@ -5,6 +5,12 @@ const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className
 
 // The lookarounds leave operators (2**10, n*m), prices ($5 and $10) and shell variables ($HOME/bin:$PATH) alone.
 const INLINE=/(`[^`\n]+`)|((?<![\w*])\*\*(?=\S)[^\n]+?\*\*(?!\*))|((?<![\w*])\*(?=[^\s*])[^*\n]*[^\s*]\*(?![\w*]))|(\[\d+(?:\s*,\s*\d+)*\])|\$(\S|\S[^$\n]*?\S)\$(?![\w({])/g;
+// [1, 4] cites two sources, but [5, 8, 1, 9, 4] is a list from the answer. Citations are written in rising order and
+// all point to a source; anything else stays as text.
+function citations(group,cite){
+  const numbers=group.match(/\d+/g).map(Number),nodes=numbers.map((n,i)=>(!i||n>numbers[i-1])&&cite(n));
+  return nodes.every(Boolean)?nodes:[group];
+}
 function inline(parent,text,cite){
   let at=0;
   for(const m of text.matchAll(INLINE)){
@@ -13,7 +19,7 @@ function inline(parent,text,cite){
     else if(m[2])inline(parent.appendChild(el('strong')),m[2].slice(2,-2),cite);
     else if(m[3])inline(parent.appendChild(el('em')),m[3].slice(1,-1),cite);
     else if(m[5])parent.append(m[5]);
-    else for(const n of m[4].match(/\d+/g))parent.append(cite(+n)||`[${n}]`);
+    else parent.append(...citations(m[4],cite));
   }
   parent.append(text.slice(at));
 }

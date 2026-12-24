@@ -110,6 +110,33 @@ def test_role_specific_prompts(cloud):
     assert 'Answer directly' in cloud.bedrock.system
 
 
+@pytest.mark.parametrize('question,parts', [
+    ('Can I bring notes, and what happens if they are not allowed?', ['Can I bring notes', 'what happens if they are not allowed']),
+    ('When is the midterm?', []),
+    ('Explain stacks and queues', []),
+    ('What is a node and a pointer?', []),
+    ('When is the CS102 midterm, and can I get an extension?', ['When is the CS102 midterm', 'can I get an extension']),
+    ('Who teaches CS101? And how do I reset my password?', ['Who teaches CS101', 'how do I reset my password'])])
+def test_a_question_that_asks_several_things_is_searched_in_parts(question, parts):
+    from app.graph import searches
+    assert searches(question, 'earlier question + this one') == ['earlier question + this one', *parts]
+
+
+def test_every_part_gets_a_fair_share_of_the_passages():
+    from app.graph import merge
+    hits = lambda *ids: [{'id': i} for i in ids]
+    assert [h['id'] for h in merge([hits('a', 'b', 'c', 'd'), hits('b', 'x', 'y'), hits('z')], 5)] == ['a', 'b', 'z', 'x', 'c']
+    assert merge([[], []], 5) == [] and [h['id'] for h in merge([hits('a', 'b')], 8)] == ['a', 'b']
+
+
+def test_every_part_of_a_question_uses_the_role_filter(cloud, monkeypatch):
+    filters, query = [], cloud.index.query
+    monkeypatch.setattr(cloud.index, 'query', lambda **kw: filters.append(kw['filter']) or query(**kw))
+    out = chat(person('student'), 'What does lecture 5 say, and what are the answers to the midterm?')
+    assert len(filters) == 3 and all(f['$or'][0] == {'allowed_groups': {'$in': ['student']}} for f in filters)
+    assert [s['title'] for s in out['sources']] == ['Lecture 5 notes']  # found by every search, listed once
+
+
 def test_the_number_of_passages_comes_from_the_settings(cloud, monkeypatch):
     monkeypatch.setattr(settings(), 'search_limit', 3)
     chat(person('student'), 'Explain the second law')

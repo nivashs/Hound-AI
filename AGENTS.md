@@ -31,7 +31,7 @@ The project was renamed from an earlier name. Use **Hound-AI** for display text,
 app/
   main.py           FastAPI routes, request models, role checks, HITL keyword check, UI serving
   auth.py           Demo sign-in: users table, scrypt hashes, session cookie, Principal, require(), AUDIENCES
-  graph.py          LangGraph workflow: guard → retrieve → generate | no_evidence → validate
+  graph.py          LangGraph workflow: guard → retrieve → generate | no_evidence → validate. A question that asks several things is also searched part by part
   rag.py            Re-exports chat() from graph.py
   llm.py            Provider switch: role-specific system prompts, embed() and answer() routed to Bedrock or Gemini
   aws.py            boto3 clients and the Bedrock provider (Cohere v3 / Titan v2 embeddings, Nova chat)
@@ -52,7 +52,7 @@ infra/schema.sql    Tables: documents, chat_messages, approvals, feedback, audit
 scripts/reindex.py  Embeds every passage again in place; run it after changing worker.ingest.searchable()
 scripts/init_db.py  Applies infra/schema.sql and seeds the demo accounts from DEMO_PASSWORD (safe to rerun)
 test/test_access.py Automated tests (pytest; Pinecone, Bedrock, Gemini and Postgres stubbed)
-evals/              Answer-quality check: questions.json (55 questions with rules) and run.py, which scores the real app (in LangSmith with --record)
+evals/              Answer-quality check: questions.json (58 questions with rules) and run.py, which scores the real app (in LangSmith with --record)
 test/bedrock_test.py, test/gemini_test.py  Manual smoke scripts that call real AWS or Gemini (not collected by pytest)
 samples/            24 fictional documents (everyone / teachers-only / edge-cases) and a test script; rebuilt by samples/build_samples.py. The live demo uses them, and evals/ depends on their facts
 docs/               Guides (setup, deployment, browse-the-database), screenshots/ (retake them when the UI changes), and the overview PDF with its source and build script
@@ -90,7 +90,7 @@ pip install -r requirements-dev.txt && pytest -q
 
 Tests live in `test/test_*.py` and must not call real AWS, Gemini, Pinecone or Postgres; stub them like `test/test_access.py` does. Any change to roles, audiences, the search filter or route permissions needs a test there.
 
-After changing a prompt, model, chunking, `MIN_RELEVANCE` or `SEARCH_LIMIT`, also run `python evals/run.py --repeat 3` and compare the score with the current baseline, which the journal gives. Add `--record <change>` only for a run worth keeping: it uses 165 LangSmith traces, and the monthly limit has run out before. `--only <ids>` asks just some questions, which is cheaper while you work. It calls the real models and index, so it is not part of CI. Keep each question's `id` when you edit it, because LangSmith matches runs by it.
+After changing a prompt, model, chunking, `MIN_RELEVANCE` or `SEARCH_LIMIT`, also run `python evals/run.py --repeat 3` and compare the score with the current baseline, which the journal gives. Add `--record <change>` only for a run worth keeping: it uses 174 LangSmith traces, and the monthly limit has run out before. `--only <ids>` asks just some questions, which is cheaper while you work. It calls the real models and index, so it is not part of CI. Keep each question's `id` when you edit it, because LangSmith matches runs by it.
 
 ## Branches and deployment
 
